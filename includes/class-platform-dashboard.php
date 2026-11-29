@@ -175,6 +175,8 @@ class Qwoo_Platform_Dashboard {
         'design_publish'  => 'action_design_publish',
         // Home → Your logo (2026-11-29): a logo + app icon, or "keep the name as text" with a look.
         'design_logo'     => 'action_design_logo',
+        // The app icon the dashboard drew from a live SVG logo (2026-11-29).
+        'design_app_icon_auto' => 'action_design_app_icon_auto',
         'design_search'   => 'action_design_search',
         'design_page_template' => 'action_design_page_template',
         'design_media'    => 'action_design_media',
@@ -584,6 +586,8 @@ class Qwoo_Platform_Dashboard {
             // Home → "Your logo" (2026-11-29): stores made from now on, while they have no logo and the owner
             // hasn't chosen to keep the name as text. letter = the app icon's letter, for the card's picture.
             'logo_card'        => self::logo_card(),
+            // A live SVG logo with no app icon made from it yet: the dashboard draws one (2026-11-29).
+            'icon_from_logo'   => Shop_Settings_Builder::icon_from_logo_wanted() ?: null,
             // The store's clock: the Overview asks the owner to check it once.
             'time_check'   => get_option( 'qwoo_time_checked' ) ? null : [
                 'zone'  => wp_timezone_string(),
@@ -2018,6 +2022,11 @@ class Qwoo_Platform_Dashboard {
      * Branding; "text": keep the name as text, look = the Logo blocks' name look. Saved in the draft (the
      * owner publishes, like every Store builder change).
      */
+    private static function action_design_app_icon_auto( array $params ) {
+        $result = Shop_Settings_Builder::platform_app_icon_auto( (int) ( $params['app_icon_id'] ?? 0 ), (int) ( $params['logo_id'] ?? 0 ) );
+        return isset( $result['error'] ) ? self::bad( $result['error'] ) : $result;
+    }
+
     private static function action_design_logo( array $params ) {
         $result = Shop_Settings_Builder::platform_logo_choice(
             (string) ( $params['choice'] ?? '' ),

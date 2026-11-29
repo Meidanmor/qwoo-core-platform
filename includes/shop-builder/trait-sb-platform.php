@@ -291,6 +291,8 @@ trait SB_Platform {
             $result['warnings'][] = $warning;
         }
         update_option( 'qwoo_sb_published_hash', self::platform_options_hash(), false );
+        // A live SVG logo with no app icon from it yet: the dashboard that published draws one now.
+        $result['icon_from_logo'] = self::icon_from_logo_wanted() ?: null;
         return $result;
     }
 
@@ -313,11 +315,29 @@ trait SB_Platform {
      * Returns '' or a warning.
      */
     public static function platform_sync_icons( array $options ) {
-        $source = (int) ( $options['branding']['app_icon_id'] ?? 0 ) ?: (int) ( $options['branding']['logo_id'] ?? 0 );
-        // An SVG logo can't become app icons: with no app icon of its own the store has none (2026-11-29: the
-        // template's icons stayed because the drawn SVG logo was refused here and nothing was removed).
-        if ( $source && ! (int) ( $options['branding']['app_icon_id'] ?? 0 ) && get_post_mime_type( $source ) === 'image/svg+xml' ) {
+        $b       = (array) ( $options['branding'] ?? [] );
+        $icon_id = (int) ( $b['app_icon_id'] ?? 0 );
+        $logo_id = (int) ( $b['logo_id'] ?? 0 );
+        $svg     = $logo_id && get_post_mime_type( $logo_id ) === 'image/svg+xml';
+        // The app icon follows the logo unless the owner gave the store an icon of their own (owner, 2026-11-29:
+        // "it was updating the logo but not the app logo icon"). An icon made from an earlier logo
+        // (app_icon_auto) gives way to a new logo.
+        if ( self::own_app_icon( $b ) ) {
+            $source = $icon_id;
+        } elseif ( $logo_id && ! $svg ) {
+            $source = $logo_id;
+        } elseif ( $svg && $icon_id && $icon_id === (int) ( $b['app_icon_auto'] ?? 0 ) && $logo_id === (int) ( $b['app_icon_auto_logo'] ?? 0 ) ) {
+            $source = $icon_id;
+        } else {
+            // An SVG logo can't become app icons here (GD can't read SVG): the dashboard draws a PNG from it in
+            // the owner's browser (icon_from_logo on the Overview → design_app_icon_auto). Meanwhile the letter
+            // icon (or none) stays.
             $source = 0;
+        }
+        if ( $svg && ! $source ) {
+            update_option( 'qwoo_icon_from_logo_wanted', $logo_id, false );
+        } else {
+            delete_option( 'qwoo_icon_from_logo_wanted' );
         }
         require_once __DIR__ . '/../class-icon-generator.php';
         // A new store with no icon or logo of its own: the first letter of its name on its main colour.
@@ -341,6 +361,53 @@ trait SB_Platform {
         }
         update_option( 'qwoo_platform_icons_from', $key, false );
         return '';
+    }
+
+    /**
+     * The owner's own app icon: one set in Branding (or on Home), not one made by the store (the letter icon has
+     * no id) or by the dashboard from the logo (app_icon_auto).
+     */
+    public static function own_app_icon( array $branding ) {
+        $id = (int) ( $branding['app_icon_id'] ?? 0 );
+        // An SVG can't be an app icon (phones take PNG): it doesn't count, the logo is used instead.
+        return $id > 0 && $id !== (int) ( $branding['app_icon_auto'] ?? 0 ) && get_post_mime_type( $id ) !== 'image/svg+xml';
+    }
+
+    /**
+     * The SVG logo that's live and still waits for an app icon made from it, or 0. The dashboard draws the PNG
+     * (it can read SVG; this server can't) and sends it with platform_app_icon_auto().
+     */
+    public static function icon_from_logo_wanted() {
+        $want = (int) get_option( 'qwoo_icon_from_logo_wanted', 0 );
+        if ( ! $want ) return 0;
+        $b = (array) ( ( (array) get_option( 'shop_builder_options', [] ) )['branding'] ?? [] );
+        if ( (int) ( $b['logo_id'] ?? 0 ) !== $want || get_post_mime_type( $want ) !== 'image/svg+xml' || self::own_app_icon( $b ) ) return 0;
+        return $want;
+    }
+
+    /**
+     * The dashboard made a PNG app icon from the live SVG logo: it becomes the app icon (marked as made from the
+     * logo, so a later logo replaces it and the owner's own icon never is) and the icons go live at once (the
+     * logo is already live). Never replaces an icon the owner chose.
+     */
+    public static function platform_app_icon_auto( $icon_id, $logo_id ) {
+        $options = (array) get_option( 'shop_builder_options', [] );
+        $b       = (array) ( $options['branding'] ?? [] );
+        if ( self::own_app_icon( $b ) ) return [ 'saved' => false, 'kept' => true ];
+        if ( ! $logo_id || (int) ( $b['logo_id'] ?? 0 ) !== $logo_id ) return [ 'error' => 'The logo changed. Reload the page and try again.' ];
+        if ( ! $icon_id || get_post_type( $icon_id ) !== 'attachment' || get_post_mime_type( $icon_id ) !== 'image/png' ) {
+            return [ 'error' => 'The app icon must be a PNG picture.' ];
+        }
+        $same = self::platform_unchanged_since_publish();
+        $options['branding']                       = $b;
+        $options['branding']['app_icon_id']        = $icon_id;
+        $options['branding']['app_icon_auto']      = $icon_id;
+        $options['branding']['app_icon_auto_logo'] = $logo_id;
+        update_option( 'shop_builder_options', $options );
+        // Nothing else changed: the draft still equals what's live.
+        if ( $same ) update_option( 'qwoo_sb_published_hash', self::platform_options_hash(), false );
+        $warning = self::platform_sync_icons( (array) get_option( 'shop_builder_options', [] ) );
+        return [ 'saved' => true, 'warning' => $warning ];
     }
 
     /**

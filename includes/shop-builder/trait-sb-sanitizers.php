@@ -1064,6 +1064,10 @@ trait SB_Sanitizers {
             $clean['branding']['letter_icon'] = ! empty( $input['branding']['letter_icon'] ?? ( $existing['branding']['letter_icon'] ?? false ) );
             $choice = (string) ( $input['branding']['logo_choice'] ?? ( $existing['branding']['logo_choice'] ?? '' ) );
             $clean['branding']['logo_choice'] = in_array( $choice, [ 'text', 'image' ], true ) ? $choice : '';
+            // The app icon the dashboard made from the logo (2026-11-29) and that logo: a new logo replaces it.
+            foreach ( [ 'app_icon_auto', 'app_icon_auto_logo' ] as $key ) {
+                $clean['branding'][ $key ] = absint( $input['branding'][ $key ] ?? ( $existing['branding'][ $key ] ?? 0 ) );
+            }
             // Brand fonts: only from the dashboard (wp-admin's Branding form keeps them as they are).
             if ( isset( $input['branding']['fonts'] ) ) {
                 $clean['branding']['fonts'] = Qwoo_Brand_Fonts::sanitize( $input['branding']['fonts'] );
