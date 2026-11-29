@@ -310,6 +310,9 @@ trait SB_Template_Import {
                 }
             }
         }
+        // A new store's app icon, while it has no icon or logo of its own: the name's first letter on the main
+        // colour (2026-11-29, platform_sync_icons). Made again when the name or the colour changes.
+        $final['branding']['letter_icon'] = true;
         // The legal pages and the accessibility statement in the footer menu.
         self::ensure_footer_links( $final );
         // The owner's contact details and social links replace the template's (only what the owner gave).
@@ -612,20 +615,22 @@ trait SB_Template_Import {
         // Longest first: "Lumi Jewelry" before "Lumi".
         usort( $names, static fn( $a, $b ) => mb_strlen( $b ) - mb_strlen( $a ) );
 
-        if ( $old_logo > 0 ) {
+        // The template's logo picture and its name written out (header and footer) become one Logo block
+        // (2026-11-29): it shows the store's own logo once there is one, and the store name until then.
+        if ( $old_logo > 0 || $names ) {
             foreach ( [ 'header', 'footer' ] as $area ) {
                 if ( ! empty( $options[ $area ]['sections'] ) ) {
-                    $options[ $area ]['sections'] = self::brand_swap_blocks( (array) $options[ $area ]['sections'], $names, $old_logo, $new_logo, $name );
+                    $options[ $area ]['sections'] = self::brand_swap_blocks( (array) $options[ $area ]['sections'], $names, $old_logo );
                 }
                 foreach ( (array) ( $options[ $area ]['layouts'] ?? [] ) as $i => $layout ) {
                     if ( ! empty( $layout['sections'] ) ) {
-                        $options[ $area ]['layouts'][ $i ]['sections'] = self::brand_swap_blocks( (array) $layout['sections'], $names, $old_logo, $new_logo, $name );
+                        $options[ $area ]['layouts'][ $i ]['sections'] = self::brand_swap_blocks( (array) $layout['sections'], $names, $old_logo );
                     }
                 }
             }
-            if ( (int) ( $options['branding']['logo_id'] ?? 0 ) === $old_logo ) {
-                $options['branding']['logo_id'] = $new_logo;
-            }
+        }
+        if ( $old_logo > 0 && (int) ( $options['branding']['logo_id'] ?? 0 ) === $old_logo ) {
+            $options['branding']['logo_id'] = $new_logo;
         }
 
         if ( $names ) {
@@ -637,9 +642,13 @@ trait SB_Template_Import {
         }
     }
 
-    /** A list of blocks (or sections) with the template's logo swapped, at any depth. */
-    private static function brand_swap_blocks( array $blocks, array $names, $old_logo, $new_logo, $name ) {
+    /**
+     * A list of blocks (or sections), at any depth, where the template's logo picture and its name written
+     * as a text or heading become one Logo block (in the first one's place; the others in that list go).
+     */
+    private static function brand_swap_blocks( array $blocks, array $names, $old_logo ) {
         $is_logo = static function ( $b ) use ( $old_logo ) {
+            if ( $old_logo <= 0 ) return false;
             $type = (string) ( $b['type'] ?? '' );
             $data = (array) ( $b['data'] ?? [] );
             if ( $type === 'icon' ) return ( $data['icon'] ?? '' ) === 'custom' && (int) ( $data['custom_icon'] ?? 0 ) === $old_logo;
@@ -651,81 +660,69 @@ trait SB_Template_Import {
             return false;
         };
         $is_name = static function ( $b ) use ( $names ) {
-            if ( ( $b['type'] ?? '' ) !== 'text_block' ) return false;
-            $text = trim( html_entity_decode( wp_strip_all_tags( (string) ( $b['data']['text'] ?? '' ) ), ENT_QUOTES ) );
+            $type = (string) ( $b['type'] ?? '' );
+            if ( ! in_array( $type, [ 'text_block', 'heading' ], true ) ) return false;
+            $raw  = $type === 'heading' ? (string) ( $b['data']['title'] ?? '' ) : (string) ( $b['data']['text'] ?? '' );
+            $text = trim( html_entity_decode( wp_strip_all_tags( $raw ), ENT_QUOTES ) );
             foreach ( $names as $n ) {
                 if ( mb_strtolower( $text ) === mb_strtolower( $n ) ) return true;
             }
             return false;
         };
 
-        $has_logo = false;
-        $has_name = false;
-        foreach ( $blocks as $b ) {
+        $logo_at = null;
+        $name_at = null;
+        foreach ( $blocks as $i => $b ) {
             if ( ! is_array( $b ) ) continue;
-            $has_logo = $has_logo || $is_logo( $b );
-            $has_name = $has_name || $is_name( $b );
+            if ( $logo_at === null && $is_logo( $b ) ) $logo_at = $i;
+            if ( $name_at === null && $is_name( $b ) ) $name_at = $i;
         }
+        $first = $logo_at === null ? $name_at : ( $name_at === null ? $logo_at : min( $logo_at, $name_at ) );
 
         $out = [];
-        foreach ( $blocks as $b ) {
+        foreach ( $blocks as $i => $b ) {
             if ( ! is_array( $b ) ) continue;
-            if ( isset( $b['blocks'] ) && is_array( $b['blocks'] ) ) {
-                $b['blocks'] = self::brand_swap_blocks( $b['blocks'], $names, $old_logo, $new_logo, $name );
-            }
-            if ( $has_logo && $new_logo > 0 && $is_name( $b ) ) {
+            if ( $first !== null && ( $is_logo( $b ) || $is_name( $b ) ) ) {
+                if ( $i === $first ) {
+                    $out[] = self::brand_logo_block( $b, $logo_at !== null ? $blocks[ $logo_at ] : null, $name_at !== null ? $blocks[ $name_at ] : null );
+                }
                 continue;
             }
-            if ( $is_logo( $b ) ) {
-                if ( $new_logo <= 0 && $has_name ) continue;
-                $b = self::brand_logo_block( $b, $old_logo, $new_logo, $name );
+            if ( isset( $b['blocks'] ) && is_array( $b['blocks'] ) ) {
+                $b['blocks'] = self::brand_swap_blocks( $b['blocks'], $names, $old_logo );
             }
             $out[] = $b;
         }
         return $out;
     }
 
-    /** The block that shows the owner's logo (or name) where the template's logo was. */
-    private static function brand_logo_block( array $b, $old_logo, $new_logo, $name ) {
-        $data = (array) ( $b['data'] ?? [] );
-        $link = (string) ( $data['link_url'] ?? '' );
-        foreach ( (array) ( $data['images'] ?? [] ) as $img ) {
-            if ( (int) ( $img['image'] ?? 0 ) === $old_logo ) $link = (string) ( $img['link_url'] ?? $link );
+    /**
+     * The Logo block in place of the template's logo and / or name: the picture's height and alignment, the
+     * name's size, weight and colour, in the bold look and the heading font (as the templates start).
+     */
+    private static function brand_logo_block( array $first, $logo = null, $name_block = null ) {
+        $extra = [];
+        $src   = (array) ( ( $logo ?: $name_block ?: $first )['data'] ?? [] );
+        if ( isset( $src['alignment'] ) ) $extra['alignment'] = $src['alignment'];
+        if ( is_array( $logo ) ) {
+            $extra['image_height'] = self::brand_logo_height( (array) ( $logo['data'] ?? [] ) );
         }
-        $link = $link !== '' ? $link : '/';
-        $svg  = $new_logo > 0 && get_post_mime_type( $new_logo ) === 'image/svg+xml';
-
-        if ( $new_logo > 0 && ( $b['type'] ?? '' ) === 'image_block' ) {
-            foreach ( (array) ( $data['images'] ?? [] ) as $i => $img ) {
-                if ( (int) ( $img['image'] ?? 0 ) === $old_logo ) $data['images'][ $i ] = array_merge( $img, [ 'image' => $new_logo, 'alt' => $name ] );
-                if ( (int) ( $img['solid_image'] ?? 0 ) === $old_logo ) $data['images'][ $i ]['solid_image'] = 0;
+        if ( is_array( $name_block ) ) {
+            $d       = (array) ( $name_block['data'] ?? [] );
+            $heading = ( $name_block['type'] ?? '' ) === 'heading';
+            $keys    = $heading
+                ? [ 'size' => 'font_size', 'weight' => 'font_weight', 'color' => 'title_color', 'spacing' => 'title_spacing', 'case' => 'title_case' ]
+                : [ 'size' => 'font_size', 'weight' => 'font_weight', 'color' => 'text_color', 'spacing' => 'text_spacing', 'case' => 'text_case' ];
+            foreach ( $keys as $part => $key ) {
+                $v   = $d[ $key ] ?? null;
+                $set = is_array( $v ) ? (bool) array_filter( $v, static fn( $x ) => $x !== '' && $x !== null ) : ( $v !== '' && $v !== null );
+                if ( $set ) $extra[ 'name_' . $part ] = $v;
             }
-            $b['data'] = $data;
-            return $b;
         }
-        if ( $new_logo > 0 && $svg ) {
-            // An icon block takes SVGs only; the owner's logo keeps its own colours.
-            $b['data'] = array_merge( $data, [ 'custom_icon' => $new_logo, 'recolor' => false ] );
-            return $b;
-        }
-
-        $new = $new_logo > 0
-            ? [ 'type' => 'image_block', 'data' => [
-                'images'       => [ [ 'image' => $new_logo, 'alt' => $name, 'link_url' => $link ] ],
-                'layout'       => [ 'desktop' => 'row', 'tablet' => '', 'mobile' => '' ],
-                'image_height' => self::brand_logo_height( $data ),
-                'object_fit'   => 'contain',
-                'alignment'    => $data['alignment'] ?? [ 'desktop' => 'default', 'tablet' => '', 'mobile' => '' ],
-            ] ]
-            : [ 'type' => 'text_block', 'data' => [
-                'text'      => '<p><a href="' . esc_url( $link ) . '"><strong>' . esc_html( $name ) . '</strong></a></p>',
-                'font'      => 'headings',
-                'font_size' => [ 'desktop' => '24px', 'tablet' => '', 'mobile' => '20px' ],
-                'alignment' => $data['alignment'] ?? [ 'desktop' => 'default', 'tablet' => '', 'mobile' => '' ],
-            ] ];
-        $new += [ 'id' => self::new_id( 'blk' ), 'label' => '', 'enabled' => true, 'style' => (array) ( $b['style'] ?? [] ) ];
-        $clean = self::instance()->sanitize_blocks( [ $new ] );
-        return $clean ? $clean[0] : $b;
+        $new          = self::logo_block_start( $extra );
+        $new['style'] = (array) ( $first['style'] ?? [] );
+        $clean        = self::instance()->sanitize_blocks( [ $new ] );
+        return $clean ? $clean[0] : $first;
     }
 
     /** The height the template's logo had, per screen size (40px when it can't tell). */

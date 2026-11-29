@@ -289,15 +289,9 @@ trait SB_Store_Pages {
         $nested = static fn( array $style, array $blocks ) => [ 'id' => self::new_id( 'blk' ), 'type' => 'section', 'label' => '', 'enabled' => true, 'style' => $style, 'blocks' => $blocks ];
 
         $name = trim( (string) $name ) !== '' ? trim( (string) $name ) : html_entity_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES );
-        $logo = (int) $logo_id > 0
-            ? self::store_page_block( 'image_block', [
-                'images'       => [ [ 'image' => (int) $logo_id, 'alt' => $name, 'link_url' => '/' ] ],
-                'layout'       => $rwd( 'row' ),
-                'image_height' => $rwd( '40px', '36px', '32px' ),
-                'object_fit'   => 'contain',
-                'alignment'    => $rwd( 'default' ),
-            ] )
-            : self::store_page_block( 'text_block', [ 'text' => '<p><a href="/"><strong>' . esc_html( $name ) . '</strong></a></p>', 'font_size' => $rwd( '20px', '18px' ) ] );
+        // The Logo block (2026-11-29): the Branding logo when there is one, else the store's name as text; a logo
+        // set later shows by itself. $logo_id only says there is one already (the block reads Branding).
+        $logo = self::logo_block_start();
         $menu = [ 'menu_id' => '', 'layout' => $rwd( 'horizontal' ), 'enable_mobile_menu' => true, 'icon' => 'menu', 'drawer_title' => Qwoo_I18n::t( 'Menu' ), 'swipe' => 'auto' ];
         // Drawers built from blocks (Store builder → the widget → Edit the drawer), like the dashboard's starting ones.
         $phone_menu = self::store_page_block( 'menu_widget', $menu + [ 'mobile_menu_breakpoint' => 'custom', 'mobile_menu_custom_breakpoint' => 1024, 'drawer_content' => 'blocks' ], $hide( true, false, false ) );
@@ -331,6 +325,15 @@ trait SB_Store_Pages {
             $options['header'] = $header;
             $options['header']['sections'] = $clean['header']['sections'];
         }
+    }
+
+    /**
+     * A new Logo block as a new store starts it (the schema's `start`): the logo picture, and the store
+     * name in the bold look while there is none. $extra adds or replaces data (a template's name size…).
+     */
+    public static function logo_block_start( array $extra = [] ) {
+        $start = (array) ( Shop_Builder_Constants::get_type_schema( 'logo' )['start']['data'] ?? [] );
+        return self::store_page_block( 'logo', array_merge( $start, [ 'link_home' => true ], $extra ) );
     }
 
     /** One text section holding the whole page, for the ready-made pages. */

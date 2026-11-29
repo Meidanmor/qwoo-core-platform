@@ -1058,6 +1058,12 @@ trait SB_Sanitizers {
                 $value = (string) ( $input['branding'][ $key ] ?? ( $existing['branding'][ $key ] ?? '' ) );
                 $clean['branding'][ $key ] = in_array( $value, $allowed, true ) ? $value : $allowed[0];
             }
+            // 2026-11-29: stores made from now on get an app icon drawn from the store name's first letter while
+            // they have no icon or logo of their own (letter_icon); logo_choice = what the owner picked on Home →
+            // Your logo ('text': keep the name as text, 'image': a logo), so the card goes away.
+            $clean['branding']['letter_icon'] = ! empty( $input['branding']['letter_icon'] ?? ( $existing['branding']['letter_icon'] ?? false ) );
+            $choice = (string) ( $input['branding']['logo_choice'] ?? ( $existing['branding']['logo_choice'] ?? '' ) );
+            $clean['branding']['logo_choice'] = in_array( $choice, [ 'text', 'image' ], true ) ? $choice : '';
             // Brand fonts: only from the dashboard (wp-admin's Branding form keeps them as they are).
             if ( isset( $input['branding']['fonts'] ) ) {
                 $clean['branding']['fonts'] = Qwoo_Brand_Fonts::sanitize( $input['branding']['fonts'] );

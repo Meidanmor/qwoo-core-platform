@@ -319,14 +319,18 @@ trait SB_Platform {
         if ( $source && ! (int) ( $options['branding']['app_icon_id'] ?? 0 ) && get_post_mime_type( $source ) === 'image/svg+xml' ) {
             $source = 0;
         }
-        $key    = $source ? (string) $source : 'none';
+        require_once __DIR__ . '/../class-icon-generator.php';
+        // A new store with no icon or logo of its own: the first letter of its name on its main colour.
+        $letter = ! $source && ! empty( $options['branding']['letter_icon'] ) ? self::letter_icon_input( $options ) : null;
+        $key    = $source ? (string) $source : ( $letter ? 'letter:' . md5( $letter['letter'] . '|' . $letter['bg'] ) : 'none' );
         if ( (string) get_option( 'qwoo_platform_icons_from', '' ) === $key ) {
             return '';
         }
-        require_once __DIR__ . '/../class-icon-generator.php';
         $files = [];
-        if ( $source ) {
-            $icons = Qwoo_Icon_Generator::generate_from_attachment( $source );
+        if ( $source || $letter ) {
+            $icons = $source
+                ? Qwoo_Icon_Generator::generate_from_attachment( $source )
+                : Qwoo_Icon_Generator::generate_letter( $letter['letter'], $letter['bg'] );
             if ( is_wp_error( $icons ) ) {
                 return 'App icons: ' . $icons->get_error_message();
             }
@@ -337,6 +341,79 @@ trait SB_Platform {
         }
         update_option( 'qwoo_platform_icons_from', $key, false );
         return '';
+    }
+
+    /**
+     * The letter icon's letter and colour: the store name's first letter or digit (pwa name, else the site
+     * name), upper case, on the main ("secondary") colour. Null when the name has no letter.
+     */
+    public static function letter_icon_input( array $options ) {
+        $name = trim( (string) ( $options['pwa']['name'] ?? '' ) );
+        if ( $name === '' ) $name = trim( html_entity_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) );
+        if ( ! preg_match( '/[\p{L}\p{N}]/u', $name, $m ) ) return null;
+        $bg = sanitize_hex_color( (string) ( $options['branding']['global_colors']['secondary'] ?? '' ) ) ?: '#222222';
+        return [ 'letter' => mb_strtoupper( $m[0] ), 'bg' => $bg ];
+    }
+
+    /** Every Logo block of the header and the footer (and their layouts), by reference, at any depth. */
+    private static function logo_blocks_walk( array &$options, callable $fn ) {
+        $walk = static function ( array &$blocks ) use ( &$walk, $fn ) {
+            foreach ( $blocks as &$b ) {
+                if ( ! is_array( $b ) ) continue;
+                if ( ( $b['type'] ?? '' ) === 'logo' ) $fn( $b );
+                if ( isset( $b['blocks'] ) && is_array( $b['blocks'] ) ) $walk( $b['blocks'] );
+            }
+            unset( $b );
+        };
+        foreach ( [ 'header', 'footer' ] as $area ) {
+            if ( isset( $options[ $area ]['sections'] ) && is_array( $options[ $area ]['sections'] ) ) $walk( $options[ $area ]['sections'] );
+            foreach ( (array) ( $options[ $area ]['layouts'] ?? [] ) as $i => $layout ) {
+                if ( isset( $options[ $area ]['layouts'][ $i ]['sections'] ) && is_array( $options[ $area ]['layouts'][ $i ]['sections'] ) ) {
+                    $walk( $options[ $area ]['layouts'][ $i ]['sections'] );
+                }
+            }
+        }
+    }
+
+    /** The name look of the header's first Logo block ('' plain, bold, classic, badge, wide), or null with none. */
+    public static function logo_look( array $options ) {
+        $look = null;
+        self::logo_blocks_walk( $options, static function ( &$b ) use ( &$look ) {
+            if ( $look === null ) $look = (string) ( $b['data']['look'] ?? '' );
+        } );
+        return $look;
+    }
+
+    /**
+     * Home → Your logo (2026-11-29). "image": the logo (and the app icon made from it) into Branding;
+     * "text": the name stays as text, every Logo block of the header and footer gets the chosen look.
+     * Saved in the draft; the owner publishes.
+     */
+    public static function platform_logo_choice( $choice, $logo_id, $app_icon_id, $look ) {
+        $options = (array) get_option( 'shop_builder_options', [] );
+        $options['branding'] = (array) ( $options['branding'] ?? [] );
+        $image = static fn( $id ) => $id > 0 && get_post_type( $id ) === 'attachment' && strpos( (string) get_post_mime_type( $id ), 'image/' ) === 0;
+        if ( $choice === 'image' ) {
+            if ( ! $image( $logo_id ) ) return [ 'error' => 'Choose a picture for your logo.' ];
+            $options['branding']['logo_id'] = $logo_id;
+            if ( $app_icon_id ) {
+                if ( ! $image( $app_icon_id ) || get_post_mime_type( $app_icon_id ) === 'image/svg+xml' ) return [ 'error' => 'The app icon must be a PNG, JPG or WebP picture.' ];
+                $options['branding']['app_icon_id'] = $app_icon_id;
+            }
+            $options['branding']['logo_choice'] = 'image';
+        } elseif ( $choice === 'text' ) {
+            if ( ! in_array( $look, [ '', 'bold', 'classic', 'badge', 'wide' ], true ) ) return [ 'error' => 'Unknown look.' ];
+            self::logo_blocks_walk( $options, static function ( &$b ) use ( $look ) {
+                $b['data']         = (array) ( $b['data'] ?? [] );
+                $b['data']['look'] = $look;
+            } );
+            $options['branding']['logo_choice'] = 'text';
+        } else {
+            return [ 'error' => 'Unknown choice.' ];
+        }
+        update_option( 'shop_builder_options', $options );
+        self::record_revision( $options );
+        return [ 'saved' => true, 'choice' => $choice ];
     }
 
     /** Products, categories or tags for the pickers: [ { id, text, thumb } ]. */

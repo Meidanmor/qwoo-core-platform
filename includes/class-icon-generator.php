@@ -48,6 +48,65 @@ class Qwoo_Icon_Generator {
             return new WP_Error( 'load_failed', 'Could not load image into memory (unsupported format).' );
         }
 
+        return [ 'files' => self::files_from_image( $src_im, $src_w, $src_h ), 'warnings' => $warnings ];
+    }
+
+    /**
+     * A new store's app icon while it has no icon or logo of its own (2026-11-29): the first letter of its
+     * name, white (or dark on a light colour), on the store's main colour. Drawn with the bundled Heebo Bold
+     * (SIL Open Font License, assets/fonts), which has Hebrew and Latin letters; one letter needs no shaping.
+     */
+    public static function generate_letter( $letter, $bg_hex ) {
+        if ( ! extension_loaded( 'gd' ) || ! function_exists( 'imagettftext' ) ) {
+            return new WP_Error( 'no_freetype', 'This server can\'t draw text in pictures (GD with FreeType), so the store has no app icon yet. Add a logo or an app icon in Branding.' );
+        }
+        $font = dirname( __DIR__ ) . '/assets/fonts/heebo-bold.ttf';
+        if ( ! is_readable( $font ) ) {
+            return new WP_Error( 'no_font', 'The app icon font is missing. Update the store plugin.' );
+        }
+        $size = 1024;
+        $rgb  = self::hex_rgb( $bg_hex );
+        $im   = imagecreatetruecolor( $size, $size );
+        imagefill( $im, 0, 0, imagecolorallocate( $im, $rgb[0], $rgb[1], $rgb[2] ) );
+        // Relative luminance: dark ink on a light colour, else white.
+        $lum = 0;
+        foreach ( [ 0.2126, 0.7152, 0.0722 ] as $i => $w ) {
+            $c    = $rgb[ $i ] / 255;
+            $lum += $w * ( $c <= 0.03928 ? $c / 12.92 : ( ( $c + 0.055 ) / 1.055 ) ** 2.4 );
+        }
+        $ink = $lum > 0.45 ? imagecolorallocate( $im, 17, 24, 39 ) : imagecolorallocate( $im, 255, 255, 255 );
+        // The letter takes about half the height: whole inside Android's circle and the maskable safe zone.
+        $pt  = 400;
+        $box = imagettfbbox( $pt, 0, $font, $letter );
+        if ( ! $box ) {
+            imagedestroy( $im );
+            return new WP_Error( 'letter_failed', 'The app icon letter couldn\'t be drawn.' );
+        }
+        $h  = max( 1, $box[1] - $box[7] );
+        $pt = $pt * ( $size * 0.5 ) / $h;
+        $box = imagettfbbox( $pt, 0, $font, $letter );
+        $w  = $box[2] - $box[0];
+        $h  = $box[1] - $box[7];
+        $x  = (int) round( ( $size - $w ) / 2 - $box[0] );
+        $y  = (int) round( ( $size - $h ) / 2 - $box[7] );
+        imagealphablending( $im, true );
+        imagettftext( $im, $pt, 0, $x, $y, $ink, $font, $letter );
+        $files = self::files_from_image( $im, $size, $size, $rgb );
+        return [ 'files' => $files, 'warnings' => [] ];
+    }
+
+    private static function hex_rgb( $hex ) {
+        $hex = ltrim( (string) $hex, '#' );
+        if ( strlen( $hex ) === 3 ) $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+        if ( ! preg_match( '/^[0-9a-f]{6}$/i', $hex ) ) $hex = '222222';
+        return [ hexdec( substr( $hex, 0, 2 ) ), hexdec( substr( $hex, 2, 2 ) ), hexdec( substr( $hex, 4, 2 ) ) ];
+    }
+
+    /**
+     * Every icon file from one picture (it is destroyed after). $mask_bg: the maskable icon's background
+     * ([r, g, b]; white when not given).
+     */
+    private static function files_from_image( $src_im, $src_w, $src_h, $mask_bg = null ) {
         $files = [];
 
         foreach ( self::STANDARD_SIZES as $size ) {
@@ -62,7 +121,7 @@ class Qwoo_Icon_Generator {
             imagedestroy( $im );
         }
 
-        $maskable = self::build_maskable( $src_im, $src_w, $src_h, self::MASKABLE_SIZE );
+        $maskable = self::build_maskable( $src_im, $src_w, $src_h, self::MASKABLE_SIZE, $mask_bg );
         $files[] = [
             'filename' => 'icon-maskable-' . self::MASKABLE_SIZE . 'x' . self::MASKABLE_SIZE . '.png',
             'data'     => self::im_to_png_string( $maskable ),
@@ -105,7 +164,7 @@ class Qwoo_Icon_Generator {
 
         imagedestroy( $src_im );
 
-        return [ 'files' => $files, 'warnings' => $warnings ];
+        return $files;
     }
 
     private static function load_image( $path, $type ) {
@@ -138,10 +197,11 @@ class Qwoo_Icon_Generator {
         return $out;
     }
 
-    private static function build_maskable( $src_im, $src_w, $src_h, $canvas_size ) {
+    private static function build_maskable( $src_im, $src_w, $src_h, $canvas_size, $mask_bg = null ) {
         $out = imagecreatetruecolor( $canvas_size, $canvas_size );
 
-        $bg = imagecolorallocate( $out, 255, 255, 255 );
+        $mask_bg = is_array( $mask_bg ) ? $mask_bg : [ 255, 255, 255 ];
+        $bg = imagecolorallocate( $out, $mask_bg[0], $mask_bg[1], $mask_bg[2] );
         imagefill( $out, 0, 0, $bg );
 
         $inner = intval( $canvas_size * self::MASKABLE_SAFE_ZONE_RATIO );

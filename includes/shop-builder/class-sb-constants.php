@@ -2890,6 +2890,42 @@ abstract class Shop_Builder_Constants {
                     ],
             ],
 
+            // The store's logo (aura LogoBlock.vue), 2026-11-29: reads the live Branding logo, so a logo set later
+            // (Branding, Home → Your logo, the assistant) shows by itself with no edit or publish of the header.
+            // With no logo picture yet, "Logo picture" and "Picture and name" show the store name as text.
+            'logo' => [
+                    'label'    => 'Logo',
+                    'category' => 'basic',
+                    'icon'     => 'star-filled',
+                    // A new one: the logo picture, the name in the bold look until there is one.
+                    'start'    => [ 'data' => [ 'show' => 'icon', 'look' => 'bold', 'image_height' => [ 'desktop' => '40px', 'tablet' => '', 'mobile' => '32px' ] ] ],
+                    'fields'   => [
+                            'show'       => [ 'type' => 'select', 'label' => 'Show', 'tab' => 'content', 'default' => 'icon',
+                                    'options' => [ 'icon' => 'Logo picture', 'text' => 'The name as text', 'icon_text' => 'Logo picture and name' ],
+                                    'help' => 'The logo picture is the one in Store builder → Branding. Until there is one, the store name shows as text.' ],
+                            'text'       => [ 'type' => 'text', 'label' => 'Name Text', 'tab' => 'content', 'placeholder' => 'The store name',
+                                    'help' => 'Empty: your store name, and it follows when the name changes.' ],
+                            'look'       => [ 'type' => 'select', 'label' => 'Name Look', 'tab' => 'content', 'default' => '',
+                                    'options' => [ '' => 'Plain', 'bold' => 'Bold, in the main colour', 'classic' => 'Classic', 'badge' => 'With the first letter in a circle', 'wide' => 'Spaced capitals' ],
+                                    'help' => 'A starting look for the name. The Name settings on the Style tab change any part of it.' ],
+                            'link_home'  => [ 'type' => 'toggle', 'label' => 'Link to the home page', 'tab' => 'content', 'default' => true ],
+                            'alignment'  => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'content', 'responsive' => true,
+                                    'options' => self::ALIGN_OPTIONS, 'default' => 'default' ],
+
+                            'image_height' => [ 'type' => 'length', 'label' => 'Picture Height', 'tab' => 'style', 'group' => 'Picture', 'responsive' => true, 'placeholder' => '40px',
+                                    'hide_if' => [ 'show' => 'text' ] ],
+                            'image_max_width' => [ 'type' => 'length', 'label' => 'Picture Max Width', 'tab' => 'style', 'group' => 'Picture', 'responsive' => true, 'placeholder' => '240px',
+                                    'hide_if' => [ 'show' => 'text' ], 'help' => 'A wide logo stops here and keeps its proportions.' ],
+                            'gap'        => [ 'type' => 'length', 'label' => 'Space Between Picture And Name', 'tab' => 'style', 'group' => 'Picture', 'responsive' => true, 'placeholder' => '10px' ],
+                            'badge_bg'   => [ 'type' => 'color', 'label' => 'Circle Color', 'tab' => 'style', 'group' => 'Letter Circle', 'show_if' => [ 'look' => 'badge' ],
+                                    'help' => 'Empty: the store\'s main colour.' ],
+                            'badge_color' => [ 'type' => 'color', 'label' => 'Letter Color', 'tab' => 'style', 'group' => 'Letter Circle', 'show_if' => [ 'look' => 'badge' ],
+                                    'help' => 'Empty: whatever reads on the circle.' ],
+                            'ts:name'    => [ 'type' => 'text_style', 'label' => 'Name', 'default_font' => 'headings', 'parts' => [ 'font', 'size', 'weight', 'color', 'spacing', 'case' ],
+                                    'placeholders' => [ 'size' => 'e.g. 24px' ] ],
+                    ],
+            ],
+
             'icon_list' => [
                     'label'    => 'Icon List',
                     'category' => 'basic',

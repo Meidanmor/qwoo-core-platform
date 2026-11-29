@@ -173,6 +173,8 @@ class Qwoo_Platform_Dashboard {
         'design_get'      => 'action_design_get',
         'design_save'     => 'action_design_save',
         'design_publish'  => 'action_design_publish',
+        // Home → Your logo (2026-11-29): a logo + app icon, or "keep the name as text" with a look.
+        'design_logo'     => 'action_design_logo',
         'design_search'   => 'action_design_search',
         'design_page_template' => 'action_design_page_template',
         'design_media'    => 'action_design_media',
@@ -579,6 +581,9 @@ class Qwoo_Platform_Dashboard {
             // "Add to home screen" is on but the store has no app icon (nor a logo to make one from):
             // the storefront asks no one, and Home tells the owner (2026-11-20).
             'app_icon_missing' => self::app_icon_missing(),
+            // Home → "Your logo" (2026-11-29): stores made from now on, while they have no logo and the owner
+            // hasn't chosen to keep the name as text. letter = the app icon's letter, for the card's picture.
+            'logo_card'        => self::logo_card(),
             // The store's clock: the Overview asks the owner to check it once.
             'time_check'   => get_option( 'qwoo_time_checked' ) ? null : [
                 'zone'  => wp_timezone_string(),
@@ -1987,7 +1992,40 @@ class Qwoo_Platform_Dashboard {
         $install = class_exists( 'Qwoo_Push' ) ? (array) ( Qwoo_Push::settings()['install'] ?? [] ) : [];
         if ( empty( $install['on'] ) ) return false;
         $branding = (array) ( ( (array) get_option( 'shop_builder_options', [] ) )['branding'] ?? [] );
+        // A new store's icon drawn from its first letter counts (made on the first publish).
+        if ( ! empty( $branding['letter_icon'] ) && strpos( (string) get_option( 'qwoo_platform_icons_from', '' ), 'letter:' ) === 0 ) return false;
         return ! (int) ( $branding['app_icon_id'] ?? 0 ) && ! (int) ( $branding['logo_id'] ?? 0 );
+    }
+
+    /** Home → "Your logo": null, or what the card shows (the store name, its first letter, the main colour). */
+    private static function logo_card() {
+        $o        = (array) get_option( 'shop_builder_options', [] );
+        $branding = (array) ( $o['branding'] ?? [] );
+        if ( empty( $branding['letter_icon'] ) || (int) ( $branding['logo_id'] ?? 0 ) || ( $branding['logo_choice'] ?? '' ) !== '' ) return null;
+        $letter = Shop_Settings_Builder::letter_icon_input( $o );
+        $name   = trim( (string) ( $o['pwa']['name'] ?? '' ) ) ?: trim( html_entity_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) );
+        return [
+            'name'   => $name,
+            'letter' => $letter['letter'] ?? '',
+            'color'  => $letter['bg'] ?? '',
+            'icon'   => (int) ( $branding['app_icon_id'] ?? 0 ) > 0,
+            'look'   => Shop_Settings_Builder::logo_look( $o ),
+        ];
+    }
+
+    /**
+     * Home → Your logo. choice "image": logo_id (and app_icon_id, made by the dashboard's icon maker) into
+     * Branding; "text": keep the name as text, look = the Logo blocks' name look. Saved in the draft (the
+     * owner publishes, like every Store builder change).
+     */
+    private static function action_design_logo( array $params ) {
+        $result = Shop_Settings_Builder::platform_logo_choice(
+            (string) ( $params['choice'] ?? '' ),
+            (int) ( $params['logo_id'] ?? 0 ),
+            (int) ( $params['app_icon_id'] ?? 0 ),
+            (string) ( $params['look'] ?? '' )
+        );
+        return isset( $result['error'] ) ? self::bad( $result['error'] ) : $result;
     }
 
     private static function action_design_publish() {
