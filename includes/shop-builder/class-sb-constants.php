@@ -2755,7 +2755,8 @@ abstract class Shop_Builder_Constants {
                     'category' => 'shop',
                     'icon'   => 'category',
                     'fields' => [
-                            'category_ids' => [ 'type' => 'categories', 'label' => 'Categories', 'tab' => 'content' ],
+                            'category_ids' => [ 'type' => 'categories', 'label' => 'Categories', 'tab' => 'content',
+                                    'help' => 'Leave empty to show all top-level categories (that have products).' ],
                             'card_template' => [ 'type' => 'loop_template', 'loop' => 'category', 'label' => 'Loop Template', 'tab' => 'content', 'default' => '' ],
                             'columns' => [ 'type' => 'number', 'label' => 'Categories Per Row', 'tab' => 'content', 'responsive' => true, 'min' => 1, 'max' => 6,
                                     'default' => [ 'desktop' => 4, 'tablet' => 2, 'mobile' => 2 ] ],

@@ -447,6 +447,17 @@ trait SB_Github_Push {
                 $card = self::published_shop_card( $options );
                 if ( $card !== null ) $page_data['product_card'] = $card;
             }
+            if ( $page_slug === 'pwa' && is_array( $page_data ) ) {
+                // The installed app's description and bar colour: the store's tagline and main colour when the
+                // owner set none (run 5, 2026-11-29: the build's "Headless WooCommerce PWA" showed).
+                if ( trim( (string) ( $page_data['description'] ?? '' ) ) === '' ) {
+                    $tagline = trim( wp_strip_all_tags( (string) get_bloginfo( 'description' ) ) );
+                    if ( $tagline !== '' ) $page_data['description'] = $tagline;
+                }
+                if ( trim( (string) ( $page_data['theme_color'] ?? '' ) ) === '' ) {
+                    $page_data['theme_color'] = (string) ( self::get_global_colors()['secondary'] ?? '' );
+                }
+            }
             if ( $page_slug === 'checkout' ) {
                 // The terms and privacy pages the checkbox links to (only published ones).
                 $page_data += [ 'require_terms' => true, 'allow_signup' => true ];

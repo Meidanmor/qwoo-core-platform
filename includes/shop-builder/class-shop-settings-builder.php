@@ -83,8 +83,37 @@ class Shop_Settings_Builder extends Shop_Builder_Constants {
         return self::$instance ?? new self();
     }
 
+    /**
+     * The installed app's bar colour (pwa theme_color) follows the store's main colour (secondary) while it was
+     * the same as it, and its background (background_color) the page colour (primary): run 5 (2026-11-29) kept the
+     * starter's #1d1b2e after the AI design set the store's own colours. A colour the owner chose apart stays.
+     */
+    public static function app_colors_follow( $new, $old ) {
+        if ( ! is_array( $new ) || ! is_array( $old ) ) {
+            return $new;
+        }
+        $was  = (array) ( $old['branding']['global_colors'] ?? [] );
+        $now  = (array) ( $new['branding']['global_colors'] ?? [] );
+        $same = static fn( $a, $b ) => strtolower( trim( (string) $a ) ) === strtolower( trim( (string) $b ) );
+        foreach ( [ 'theme_color' => 'secondary', 'background_color' => 'primary' ] as $field => $key ) {
+            $color = (string) ( $now[ $key ] ?? '' );
+            if ( $color === '' || ! sanitize_hex_color( $color ) || $same( $color, $was[ $key ] ?? '' ) ) {
+                continue;
+            }
+            $app_old = (string) ( $old['pwa'][ $field ] ?? '' );
+            $app_new = (string) ( $new['pwa'][ $field ] ?? '' );
+            // Untouched by this save and following the old colour (or never set): follow the new one.
+            if ( $same( $app_new, $app_old ) && ( $app_old === '' || $same( $app_old, $was[ $key ] ?? '' ) ) ) {
+                $new['pwa']           = (array) ( $new['pwa'] ?? [] );
+                $new['pwa'][ $field ] = $color;
+            }
+        }
+        return $new;
+    }
+
     public function __construct() {
         self::$instance = $this;
+        add_filter( 'pre_update_option_shop_builder_options', [ __CLASS__, 'app_colors_follow' ], 10, 2 );
         add_action( 'admin_menu',            [ $this, 'add_admin_menu' ] );
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ] );
         // Priority 5: must run BEFORE register_shop_settings() (default
