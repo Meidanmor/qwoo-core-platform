@@ -177,6 +177,7 @@ class Qwoo_Platform_Dashboard {
         'design_logo'     => 'action_design_logo',
         // The app icon the dashboard drew from a live SVG logo (2026-11-29).
         'design_app_icon_auto' => 'action_design_app_icon_auto',
+        'design_email_logo'    => 'action_design_email_logo',
         'design_search'   => 'action_design_search',
         'design_page_template' => 'action_design_page_template',
         'design_media'    => 'action_design_media',
@@ -588,6 +589,8 @@ class Qwoo_Platform_Dashboard {
             'logo_card'        => self::logo_card(),
             // A live SVG logo with no app icon made from it yet: the dashboard draws one (2026-11-29).
             'icon_from_logo'   => Shop_Settings_Builder::icon_from_logo_wanted() ?: null,
+            // A live SVG logo with no PNG copies for emails yet (as is, white, black): the dashboard draws them.
+            'email_logo_from'  => class_exists( 'Qwoo_Store_Emails' ) ? ( Qwoo_Store_Emails::email_logo_wanted() ?: null ) : null,
             // The store's clock: the Overview asks the owner to check it once.
             'time_check'   => get_option( 'qwoo_time_checked' ) ? null : [
                 'zone'  => wp_timezone_string(),
@@ -2025,6 +2028,16 @@ class Qwoo_Platform_Dashboard {
     private static function action_design_app_icon_auto( array $params ) {
         $result = Shop_Settings_Builder::platform_app_icon_auto( (int) ( $params['app_icon_id'] ?? 0 ), (int) ( $params['logo_id'] ?? 0 ) );
         return isset( $result['error'] ) ? self::bad( $result['error'] ) : $result;
+    }
+
+    /** The PNG copies of the SVG logo for emails (as is, white, black), drawn by the dashboard (2026-11-29). */
+    private static function action_design_email_logo( array $params ) {
+        $result = Qwoo_Store_Emails::save_email_logo( (int) ( $params['logo_id'] ?? 0 ), [
+            'plain' => (int) ( $params['plain'] ?? 0 ),
+            'white' => (int) ( $params['white'] ?? 0 ),
+            'black' => (int) ( $params['black'] ?? 0 ),
+        ] );
+        return is_wp_error( $result ) ? self::bad( $result->get_error_message() ) : $result;
     }
 
     private static function action_design_logo( array $params ) {

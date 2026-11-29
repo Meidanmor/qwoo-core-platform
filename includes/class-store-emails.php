@@ -123,19 +123,82 @@ class Qwoo_Store_Emails {
 
     public static function style(): array {
         $saved    = get_option( self::STYLE, [] );
+        $saved    = is_array( $saved ) ? array_filter( $saved, static fn( $v ) => $v !== '' ) : [];
         $options  = (array) get_option( 'shop_builder_options', [] );
         $branding = (array) ( $options['branding'] ?? [] );
         $colors   = (array) ( $branding['global_colors'] ?? [] );
-        $logo_id  = (int) ( $branding['logo_id'] ?? 0 );
         $address  = trim( get_option( 'woocommerce_store_address' ) . ' ' . get_option( 'woocommerce_store_city' ) );
-        return array_merge( [
-            'logo'   => $logo_id ? (string) wp_get_attachment_url( $logo_id ) : '',
+        $own      = self::store_logo();
+        // A logo picked in Emails → Style that is really the store's own logo (or its PNG copy) follows the store's.
+        if ( isset( $saved['logo'] ) && in_array( $saved['logo'], array_filter( [ $own['url'], $own['svg'] ] ), true ) ) unset( $saved['logo'] );
+        $out = array_merge( [
+            'logo'   => $own['url'],
             'title'  => sanitize_hex_color( (string) ( $colors['text'] ?? '' ) ) ?: '#1d1b2e',
             'button' => sanitize_hex_color( (string) ( $colors['secondary'] ?? '' ) ) ?: '#1d1b2e',
             'bg'     => '#f4f4f7',
             'font'   => '',
             'footer' => trim( html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ) . ( $address !== '' ? ', ' . $address : '' ) ),
-        ], is_array( $saved ) ? array_filter( $saved, static fn( $v ) => $v !== '' ) : [] );
+        ], $saved );
+        // White / black versions of the store's logo (an email logo block's "Colour"): only for the store's own logo.
+        $out['logo_tones'] = $out['logo'] === $own['url'] ? $own['tones'] : (object) [];
+        return $out;
+    }
+
+    /* ---------------- the store logo for emails (2026-11-29) ---------------- */
+
+    const EMAIL_LOGO = 'qwoo_email_logo';
+
+    /**
+     * The store's logo as emails show it. Gmail and Outlook show no SVG, and this server can't read SVG (GD), so
+     * for an SVG logo the dashboard draws PNG copies in the owner's browser (as is, white, black: like the app icon,
+     * src/lib/auto-icon.js) and sends them with save_email_logo(). url = the picture emails use ('' = none, an
+     * SVG with no copy yet: the store name shows instead); svg = the SVG's own address; tones = { white, black }.
+     */
+    public static function store_logo(): array {
+        $b       = (array) ( ( (array) get_option( 'shop_builder_options', [] ) )['branding'] ?? [] );
+        $logo_id = (int) ( $b['logo_id'] ?? 0 );
+        $url     = $logo_id ? (string) wp_get_attachment_url( $logo_id ) : '';
+        $out     = [ 'url' => $url, 'svg' => '', 'tones' => (object) [] ];
+        if ( ! $logo_id || get_post_mime_type( $logo_id ) !== 'image/svg+xml' ) return $out;
+        $out['svg'] = $url;
+        $copies     = (array) get_option( self::EMAIL_LOGO, [] );
+        if ( (int) ( $copies['logo'] ?? 0 ) !== $logo_id ) return $out;
+        $png   = static fn( $id ) => (int) $id && get_post_mime_type( (int) $id ) === 'image/png' ? (string) wp_get_attachment_url( (int) $id ) : '';
+        $tones = array_filter( [ 'white' => $png( $copies['white'] ?? 0 ), 'black' => $png( $copies['black'] ?? 0 ) ] );
+        $plain = $png( $copies['plain'] ?? 0 );
+        return [ 'url' => $plain !== '' ? $plain : $url, 'svg' => $url, 'tones' => $tones ? $tones : (object) [] ];
+    }
+
+    /** The SVG logo that still waits for its email copies (the dashboard draws them), or 0. */
+    public static function email_logo_wanted(): int {
+        $b       = (array) ( ( (array) get_option( 'shop_builder_options', [] ) )['branding'] ?? [] );
+        $logo_id = (int) ( $b['logo_id'] ?? 0 );
+        if ( ! $logo_id || get_post_mime_type( $logo_id ) !== 'image/svg+xml' ) return 0;
+        $copies = (array) get_option( self::EMAIL_LOGO, [] );
+        return (int) ( $copies['logo'] ?? 0 ) === $logo_id && ! empty( $copies['plain'] ) ? 0 : $logo_id;
+    }
+
+    /** The dashboard drew the PNG copies of the SVG logo $logo_id: as is (plain), white, black (media ids). */
+    public static function save_email_logo( int $logo_id, array $ids ) {
+        $b = (array) ( ( (array) get_option( 'shop_builder_options', [] ) )['branding'] ?? [] );
+        if ( ! $logo_id || (int) ( $b['logo_id'] ?? 0 ) !== $logo_id ) return new WP_Error( 'changed', 'The logo changed. Reload the page and try again.' );
+        $out = [ 'logo' => $logo_id ];
+        foreach ( [ 'plain', 'white', 'black' ] as $key ) {
+            $id = (int) ( $ids[ $key ] ?? 0 );
+            if ( ! $id || get_post_type( $id ) !== 'attachment' || get_post_mime_type( $id ) !== 'image/png' ) {
+                return new WP_Error( 'png', 'The email logo must be PNG pictures.' );
+            }
+            $out[ $key ] = $id;
+        }
+        // The copies of an earlier logo aren't needed any more (they were made by the dashboard, not the owner).
+        $old = (array) get_option( self::EMAIL_LOGO, [] );
+        foreach ( [ 'plain', 'white', 'black' ] as $key ) {
+            $id = (int) ( $old[ $key ] ?? 0 );
+            if ( $id && ! in_array( $id, $out, true ) && get_post_meta( $id, '_qwoo_email_logo', true ) ) wp_delete_attachment( $id, true );
+        }
+        foreach ( [ 'plain', 'white', 'black' ] as $key ) update_post_meta( $out[ $key ], '_qwoo_email_logo', 1 );
+        update_option( self::EMAIL_LOGO, $out, false );
+        return [ 'saved' => true, 'logo' => self::store_logo()['url'] ];
     }
 
     public static function save_style( array $in ): array {
@@ -392,6 +455,7 @@ class Qwoo_Store_Emails {
         return [
             'preheader'    => (string) ( self::saved( $id )['preheader'] ?? '' ),
             'logo'         => self::style()['logo'],
+            'logo_tones'   => self::style()['logo_tones'],
             'tokens'       => self::tokens( $order, $email, $args ),
             'urls'         => self::urls( $order, $email, $args, $admin ),
             'order'        => $order,
@@ -595,6 +659,9 @@ class Qwoo_Store_Emails {
             'blocks'  => $blocks,
             'targets' => $targets,
             'logo'    => self::style()['logo'],
+            'logo_tones' => self::style()['logo_tones'],
+            // An SVG logo with no PNG copies for emails yet: the dashboard draws them.
+            'email_logo_from' => self::email_logo_wanted() ?: null,
         ];
     }
 

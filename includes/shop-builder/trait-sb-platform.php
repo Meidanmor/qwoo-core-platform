@@ -293,6 +293,8 @@ trait SB_Platform {
         update_option( 'qwoo_sb_published_hash', self::platform_options_hash(), false );
         // A live SVG logo with no app icon from it yet: the dashboard that published draws one now.
         $result['icon_from_logo'] = self::icon_from_logo_wanted() ?: null;
+        // ...and the logo's PNG copies for emails (as is, white, black).
+        $result['email_logo_from'] = class_exists( 'Qwoo_Store_Emails' ) ? ( Qwoo_Store_Emails::email_logo_wanted() ?: null ) : null;
         return $result;
     }
 

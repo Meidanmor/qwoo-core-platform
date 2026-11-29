@@ -1307,6 +1307,7 @@ class Qwoo_Gift_Cards {
                 return [
                     'design'  => Qwoo_Store_Emails::design_for( 'gift_card' ),
                     'logo'    => Qwoo_Store_Emails::style()['logo'],
+                    'logo_tones' => Qwoo_Store_Emails::style()['logo_tones'],
                     'gift'    => self::gift_ctx( $c ),
                     'tokens'  => [ 'recipient_name' => $args['recipient_name'], 'sender_name' => $args['sender_name'], 'gift_amount' => $args['gift_amount'] ],
                     'subject' => Qwoo_Store_Emails::own_subject( 'gift_card', $args, self::l( '{sender_name} sent you a {store_name} gift card', '{sender_name} שלחו לך כרטיס מתנה מ{store_name}' ) ),

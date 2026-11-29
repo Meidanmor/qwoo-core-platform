@@ -138,8 +138,10 @@ trait Qwoo_Platform_Growth {
                 return [ 'campaigns' => Qwoo_Email_Marketing::campaigns(), 'last_error' => Qwoo_Email_Marketing::last_error() ];
             case 'campaign_get':
                 $row = $id ? Qwoo_Email_Marketing::campaign_row( $id ) : null;
-                if ( ! $row ) return $id ? new WP_Error( 'missing', 'That email doesn\'t exist any more.' ) : [ 'design' => Qwoo_Email_Marketing::starter_design(), 'segment' => 'all', 'segment_days' => 90, 'status' => 'draft', 'name' => '', 'subject' => '', 'preheader' => '', 'store_problems' => Qwoo_Email_Marketing::store_problems() ];
+                if ( ! $row ) return $id ? new WP_Error( 'missing', 'That email doesn\'t exist any more.' ) : [ 'design' => Qwoo_Email_Marketing::starter_design(), 'logo' => Qwoo_Store_Emails::style()['logo'], 'logo_tones' => Qwoo_Store_Emails::style()['logo_tones'], 'email_logo_from' => Qwoo_Store_Emails::email_logo_wanted() ?: null, 'segment' => 'all', 'segment_days' => 90, 'status' => 'draft', 'name' => '', 'subject' => '', 'preheader' => '', 'store_problems' => Qwoo_Email_Marketing::store_problems() ];
                 // Why it can't go out (before sending), and why sending stopped (paused).
+                // The store logo for the designer's picture (an SVG logo's PNG copy, its white / black copies).
+                $row += [ 'logo' => Qwoo_Store_Emails::style()['logo'], 'logo_tones' => Qwoo_Store_Emails::style()['logo_tones'], 'email_logo_from' => Qwoo_Store_Emails::email_logo_wanted() ?: null ];
                 return $row + [ 'stats' => Qwoo_Email_Marketing::campaign_stats( $id ), 'store_problems' => Qwoo_Email_Marketing::store_problems(), 'last_error' => $row['status'] === 'paused' ? Qwoo_Email_Marketing::last_error() : '' ];
             case 'campaign_save':
                 return Qwoo_Email_Marketing::save_campaign( $p, ( $p['kind'] ?? '' ) === 'flow' ? 'flow' : 'campaign' );
@@ -151,7 +153,8 @@ trait Qwoo_Platform_Growth {
             case 'email_products':
                 return Qwoo_Email_Render::preview_products( $p );
             case 'campaign_preview':
-                return [ 'html' => Qwoo_Email_Marketing::preview_html( $p ) ];
+                // name: who the preview greets ('' = no one: the chat's card says "Example").
+                return [ 'html' => Qwoo_Email_Marketing::preview_html( $p ), 'name' => Qwoo_Email_Marketing::preview_name( $p ) ];
             case 'campaign_audience':
                 $segment = in_array( $p['segment'] ?? '', Qwoo_Email_Marketing::SEGMENTS, true ) ? $p['segment'] : 'all';
                 if ( $segment === 'saved_audience' ) return Qwoo_Personalization::audience_count( sanitize_key( (string) ( $p['audience_id'] ?? '' ) ) );

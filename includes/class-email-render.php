@@ -108,7 +108,8 @@ class Qwoo_Email_Render {
         switch ( $type ) {
             case 'logo':
                 // Only a picture's address: an AI once put the store's own address here (a broken image, 2026-11-26).
-                $data += [ 'url' => self::picture( self::url( $d['url'] ?? '' ) ), 'width' => (int) self::num( $d['width'] ?? null, 160, 40, 400 ), 'align' => $align ];
+                // tone: the store logo's white or black copy (2026-11-29: a navy header row), '' = as it is.
+                $data += [ 'url' => self::picture( self::url( $d['url'] ?? '' ) ), 'width' => (int) self::num( $d['width'] ?? null, 160, 40, 400 ), 'align' => $align, 'tone' => in_array( $d['tone'] ?? '', [ 'white', 'black' ], true ) ? $d['tone'] : '' ];
                 break;
             case 'heading':
                 $data += $text + [ 'text' => mb_substr( sanitize_textarea_field( (string) ( $d['text'] ?? '' ) ), 0, 200 ), 'size' => (int) self::num( $d['size'] ?? null, 26, 14, 60 ), 'align' => $align ];
@@ -413,10 +414,18 @@ class Qwoo_Email_Render {
         $order = $ctx['order'] ?? null;
         switch ( $type ) {
             case 'logo':
-                $url = self::picture( (string) ( $d['url'] ?? '' ) ) ?: (string) ( $ctx['logo'] ?? '' );
+                $url = self::picture( (string) ( $d['url'] ?? '' ) );
+                if ( $url === '' ) {
+                    $url = (string) ( $ctx['logo'] ?? '' );
+                    // The store logo in white or black (PNG copies the dashboard drew), when this block asks for one.
+                    $tone  = (string) ( $d['tone'] ?? '' );
+                    $tones = (array) ( $ctx['logo_tones'] ?? ( class_exists( 'Qwoo_Store_Emails' ) ? Qwoo_Store_Emails::style()['logo_tones'] : [] ) );
+                    if ( $tone !== '' && ! empty( $tones[ $tone ] ) ) $url = (string) $tones[ $tone ];
+                }
                 // Gmail and Outlook show no SVG pictures (a broken image and the alt text): the store name instead (2026-11-25).
                 if ( $url === '' || self::is_svg( $url ) ) {
-                    $ink = self::readable_on( (string) $s['color'], (string) ( $env['row_bg'] ?? $s['content_bg'] ) );
+                    $tone = (string) ( $d['tone'] ?? '' );
+                    $ink  = $tone === 'white' ? '#ffffff' : ( $tone === 'black' ? '#111111' : self::readable_on( (string) $s['color'], (string) ( $env['row_bg'] ?? $s['content_bg'] ) ) );
                     return '<div style="font-family:' . $font . ';font-size:22px;font-weight:bold;color:' . esc_attr( $ink ) . ';text-align:' . self::align( (string) $d['align'], $env ) . ';">{store_name}</div>';
                 }
                 $front = class_exists( 'Qwoo_Technical_Settings' ) ? rtrim( Qwoo_Technical_Settings::get_primary_frontend_domain(), '/' ) : '';

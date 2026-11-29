@@ -259,6 +259,7 @@ class Qwoo_Email_Marketing {
             'link'      => $link,
             'footer'    => $footer,
             'logo'      => class_exists( 'Qwoo_Store_Emails' ) ? Qwoo_Store_Emails::style()['logo'] : '',
+            'logo_tones' => class_exists( 'Qwoo_Store_Emails' ) ? Qwoo_Store_Emails::style()['logo_tones'] : [],
             'tokens'    => [ '{first_name}' => $first_name ],
         ];
         if ( $email !== '' ) {
@@ -494,9 +495,19 @@ class Qwoo_Email_Marketing {
         return trim( str_replace( [ '{first_name}', '{store_name}' ], [ $first, $store ], $subject ), " ,\t" );
     }
 
+    /**
+     * The name placeholder: the person's own first name when the platform sends one (test_name, also '' = no real
+     * name, so "Hi {first_name}," reads "Hi,"), else the sample "Dana" (an older platform). 2026-11-29.
+     */
     public static function preview_html( array $in ): string {
         $design = self::clean_design( $in['design'] ?? [] );
-        return self::render( $design, (string) ( $in['preheader'] ?? '' ), static fn( $u ) => $u, self::footer( '#' ), 'Dana' );
+        return self::render( $design, (string) ( $in['preheader'] ?? '' ), static fn( $u ) => $u, self::footer( '#' ), self::preview_name( $in ) );
+    }
+
+    public static function preview_name( array $in ): string {
+        if ( ! array_key_exists( 'test_name', $in ) ) return 'Dana';
+        $first = trim( explode( ' ', trim( wp_strip_all_tags( (string) $in['test_name'] ) ) )[0] ?? '' );
+        return is_email( $first ) ? '' : mb_substr( $first, 0, 40 );
     }
 
     /** Campaigns whose time came get their list of people, once. */
