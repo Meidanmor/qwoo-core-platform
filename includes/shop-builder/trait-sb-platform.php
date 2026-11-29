@@ -290,7 +290,19 @@ trait SB_Platform {
         if ( $warning !== '' ) {
             $result['warnings'][] = $warning;
         }
+        update_option( 'qwoo_sb_published_hash', self::platform_options_hash(), false );
         return $result;
+    }
+
+    /** A fingerprint of the saved Store builder (the dashboard's draft), to tell whether anything changed since a publish. */
+    private static function platform_options_hash() {
+        return md5( (string) wp_json_encode( get_option( 'shop_builder_options', [] ) ) );
+    }
+
+    /** Nothing was saved in the Store builder since the last publish through the platform (media_replace's republish). */
+    public static function platform_unchanged_since_publish() {
+        $saved = (string) get_option( 'qwoo_sb_published_hash', '' );
+        return $saved !== '' && hash_equals( $saved, self::platform_options_hash() );
     }
 
     /**
@@ -302,6 +314,11 @@ trait SB_Platform {
      */
     public static function platform_sync_icons( array $options ) {
         $source = (int) ( $options['branding']['app_icon_id'] ?? 0 ) ?: (int) ( $options['branding']['logo_id'] ?? 0 );
+        // An SVG logo can't become app icons: with no app icon of its own the store has none (2026-11-29: the
+        // template's icons stayed because the drawn SVG logo was refused here and nothing was removed).
+        if ( $source && ! (int) ( $options['branding']['app_icon_id'] ?? 0 ) && get_post_mime_type( $source ) === 'image/svg+xml' ) {
+            $source = 0;
+        }
         $key    = $source ? (string) $source : 'none';
         if ( (string) get_option( 'qwoo_platform_icons_from', '' ) === $key ) {
             return '';

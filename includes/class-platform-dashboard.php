@@ -119,6 +119,7 @@ class Qwoo_Platform_Dashboard {
         'seo_save'        => 'action_seo_save',
         'seo_audit'       => 'action_seo_audit',
         'image_upload'    => 'action_image_upload',
+        'media_replace'   => 'action_media_replace',
         'orders_list'     => 'action_orders_list',
         'order_get'       => 'action_order_get',
         'order_status'    => 'action_order_status',
@@ -1425,8 +1426,10 @@ class Qwoo_Platform_Dashboard {
         if ( is_wp_error( $product ) ) {
             return $product;
         }
+        // WooCommerce sets the product's id to 0 once it's deleted: the answer said { deleted: 0 } (2026-11-29).
+        $id = (int) $product->get_id();
         $product->delete( false );
-        return [ 'deleted' => $product->get_id() ];
+        return [ 'deleted' => $id ];
     }
 
     /**
@@ -1748,6 +1751,53 @@ class Qwoo_Platform_Dashboard {
         if ( $alt !== '' ) {
             update_post_meta( $id, '_wp_attachment_image_alt', mb_substr( $alt, 0, 300 ) );
         }
+    }
+
+    /**
+     * A new store's AI picture arrives after the design placed a placeholder for it (platform 0.233.0): the
+     * picture moves into that media item (same id, so products, categories and Store builder blocks keep pointing
+     * at it) under a new file name (a new address: images are cached for long by name). { id, name, data, ai,
+     * alt, republish } → { id, url, published }. republish: the design was already published, so publish again,
+     * only when nothing was saved in the Store builder since the last publish (never the owner's unpublished edits).
+     */
+    private static function action_media_replace( array $params ) {
+        $id = (int) ( $params['id'] ?? 0 );
+        if ( ! $id || get_post_type( $id ) !== 'attachment' ) {
+            return self::bad( 'No such picture.' );
+        }
+        $old_file = (string) get_attached_file( $id );
+        $old_meta = wp_get_attachment_metadata( $id );
+        $made     = self::action_image_upload( $params );
+        if ( is_wp_error( $made ) || empty( $made['id'] ) ) {
+            return $made;
+        }
+        $new  = (int) $made['id'];
+        $file = (string) get_attached_file( $new );
+        $meta = wp_get_attachment_metadata( $new );
+        // The new item's file and sizes move to the old item; the old (placeholder) files go.
+        update_attached_file( $id, $file );
+        wp_update_post( [ 'ID' => $id, 'post_mime_type' => (string) get_post_mime_type( $new ), 'post_title' => (string) get_post_field( 'post_title', $new ) ] );
+        wp_update_attachment_metadata( $id, is_array( $meta ) ? $meta : [] );
+        foreach ( [ '_qp_ai_picture', '_wp_attachment_image_alt' ] as $key ) {
+            $value = get_post_meta( $new, $key, true );
+            if ( $value !== '' ) update_post_meta( $id, $key, $value );
+        }
+        foreach ( [ '_wp_attached_file', '_wp_attachment_metadata' ] as $key ) {
+            delete_post_meta( $new, $key );
+        }
+        wp_delete_attachment( $new, true ); // its files now belong to $id
+        if ( $old_file !== '' && $old_file !== $file && function_exists( 'wp_delete_attachment_files' ) ) {
+            wp_delete_attachment_files( $id, is_array( $old_meta ) ? $old_meta : [], [], $old_file );
+        }
+        if ( class_exists( 'Qwoo_Content_Stamp' ) ) {
+            Qwoo_Content_Stamp::touch( 'media' );
+        }
+        $published = false;
+        if ( ! empty( $params['republish'] ) && Shop_Settings_Builder::platform_unchanged_since_publish() ) {
+            $result    = Shop_Settings_Builder::platform_publish();
+            $published = ! isset( $result['error'] );
+        }
+        return [ 'id' => $id, 'url' => self::image_url( $id, 'woocommerce_thumbnail' ), 'published' => $published ];
     }
 
     /* ---------------- orders ---------------- */

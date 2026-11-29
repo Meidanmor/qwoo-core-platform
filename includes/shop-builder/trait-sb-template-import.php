@@ -30,6 +30,8 @@ trait SB_Template_Import {
      * @return array [ 'done' => bool, ... ] or [ 'error' => message ].
      */
     public static function import_template_step( $budget = 20.0 ) {
+        // WebP copies of the starter's pictures: later, by the background batch (store setup speed, 2026-11-29).
+        if ( class_exists( 'Qwoo_Webp' ) ) Qwoo_Webp::defer();
         $gh = Qwoo_Platform_Connection::github_settings();
         if ( ! $gh ) {
             return [ 'error' => 'No access to the content repository.' ];
@@ -298,6 +300,18 @@ trait SB_Template_Import {
         if ( $template && empty( $template['keep'] ) && $name !== '' ) {
             self::template_brand_swap( $final, (array) ( $template['names'] ?? [] ), (int) ( $options['branding']['logo_id'] ?? 0 ), (int) ( $state['logo_id'] ?? 0 ), $name );
         }
+        // A template's own logo and app icon are its name and look, never the new store's (2026-11-29: the install
+        // prompt of a new store showed the houseplants template's icon). Without the owner's own, none: the store
+        // makes its own (the AI design draws a logo and makes an icon) or the owner adds one.
+        if ( $template && empty( $template['keep'] ) ) {
+            foreach ( [ 'logo_id', 'app_icon_id' ] as $field ) {
+                if ( empty( $state[ $field ] ) ) {
+                    $final['branding'][ $field ] = 0;
+                }
+            }
+        }
+        // The legal pages and the accessibility statement in the footer menu.
+        self::ensure_footer_links( $final );
         // The owner's contact details and social links replace the template's (only what the owner gave).
         if ( $contact ) {
             self::apply_contact_details( $final, $contact );

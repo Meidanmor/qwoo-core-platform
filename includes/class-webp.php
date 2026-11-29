@@ -102,9 +102,27 @@ class Qwoo_Webp {
         return is_array( $m ) ? $m : [];
     }
 
+    /**
+     * While a new store's template comes in (platform setup), copies wait for the background batch instead of
+     * being made with each picture (2026-11-29: store setup speed). Set by the template import.
+     */
+    private static $defer = false;
+
+    public static function defer() {
+        if ( self::$defer ) return;
+        self::$defer = true;
+        // The batch takes the new pictures (ids after its last one) once the import is done.
+        $j = self::state();
+        if ( ! empty( $j['finished'] ) || ! empty( $j['refreshed'] ) ) {
+            $j['finished']  = false;
+            $j['refreshed'] = false;
+            update_option( self::STATE, $j, true );
+        }
+    }
+
     /** WordPress saved a picture's sizes (upload, edit, regenerate): copies for what's missing. */
     public static function on_metadata( $data, $id ) {
-        if ( is_array( $data ) && self::on() && in_array( (string) get_post_mime_type( $id ), self::MIMES, true ) ) {
+        if ( is_array( $data ) && ! self::$defer && self::on() && in_array( (string) get_post_mime_type( $id ), self::MIMES, true ) ) {
             self::convert( (int) $id, $data );
         }
         return $data;

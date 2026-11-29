@@ -209,6 +209,74 @@ trait SB_Store_Pages {
      * name) and the menu on one side; the language switcher, the phone menu
      * button, the wishlist and the cart on the other. Runs at setup only.
      */
+    /**
+     * A new store's footer menu links its legal pages and the accessibility statement (2026-11-29: the legal
+     * pages were published but no menu linked them, and nothing linked the statement). The menu: the one a
+     * footer Menu block shows that already holds a legal page, else the last one a footer Menu block shows,
+     * else "Footer menu". Only missing links are added; nothing is removed.
+     */
+    public static function ensure_footer_links( array &$options ) {
+        $legal = [];
+        foreach ( self::custom_pages_of( $options ) as $page ) {
+            if ( in_array( $page['role'] ?? '', [ 'privacy', 'terms', 'returns' ], true ) && ( $page['status'] ?? 'publish' ) === 'publish' ) {
+                $legal[] = (string) $page['id'];
+            }
+        }
+        $menus = self::menus_of( $options );
+        $used  = [];
+        $walk  = static function ( $items ) use ( &$walk, &$used ) {
+            foreach ( (array) $items as $b ) {
+                if ( ! is_array( $b ) ) continue;
+                if ( ( $b['type'] ?? '' ) === 'menu_widget' ) {
+                    $used[] = (string) ( $b['data']['menu_id'] ?? '' );
+                }
+                if ( ! empty( $b['blocks'] ) ) $walk( $b['blocks'] );
+            }
+        };
+        $walk( $options['footer']['sections'] ?? [] );
+        $ids    = array_column( $menus, 'id' );
+        $target = false;
+        foreach ( array_unique( array_filter( $used ) ) as $id ) {
+            $at = array_search( $id, $ids, true );
+            if ( $at === false ) continue;
+            $target = $at;
+            foreach ( (array) $menus[ $at ]['items'] as $it ) {
+                if ( ( $it['type'] ?? '' ) === 'page' && in_array( (string) ( $it['ref'] ?? '' ), $legal, true ) ) {
+                    break 2;
+                }
+            }
+        }
+        if ( $target === false ) {
+            $target = array_search( 'menu_footer', $ids, true );
+        }
+        if ( $target === false ) {
+            foreach ( $menus as $i => $m ) {
+                if ( in_array( mb_strtolower( (string) $m['name'] ), [ 'footer menu', mb_strtolower( Qwoo_I18n::t( 'Footer menu' ) ) ], true ) ) $target = $i;
+            }
+        }
+        if ( $target === false ) return false;
+        $have = [];
+        $flat = static function ( $items ) use ( &$flat, &$have ) {
+            foreach ( (array) $items as $it ) {
+                $have[] = ( $it['type'] ?? '' ) . ':' . ( $it['ref'] ?? '' );
+                if ( ! empty( $it['children'] ) ) $flat( $it['children'] );
+            }
+        };
+        $flat( $menus[ $target ]['items'] );
+        $add  = static fn( $type, $ref ) => [ 'id' => self::new_id( 'mi' ), 'type' => $type, 'ref' => (string) $ref, 'label' => '', 'url' => '', 'new_tab' => false, 'children' => [] ];
+        $more = [];
+        foreach ( $legal as $id ) {
+            if ( ! in_array( 'page:' . $id, $have, true ) ) $more[] = $add( 'page', $id );
+        }
+        if ( class_exists( 'Qwoo_Accessibility' ) && ! in_array( 'builtin:accessibility', $have, true ) ) {
+            $more[] = $add( 'builtin', 'accessibility' );
+        }
+        if ( ! $more ) return false;
+        $menus[ $target ]['items'] = array_merge( (array) $menus[ $target ]['items'], $more );
+        $options['menus']          = $menus;
+        return true;
+    }
+
     private static function ensure_default_header( array &$options, $logo_id, $name ) {
         if ( ! empty( $options['header']['sections'] ) ) {
             return;

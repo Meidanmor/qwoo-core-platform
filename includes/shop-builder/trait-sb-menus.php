@@ -36,6 +36,8 @@ trait SB_Menus {
         'checkout' => [ 'Checkout', '/checkout' ],
         'account'  => [ 'My account', '/my-account' ],
         'blog'     => [ 'Blog', '/blog' ],
+        // Settings → Accessibility writes it (Qwoo_Accessibility); new stores link it in the footer menu.
+        'accessibility' => [ 'Accessibility statement', '/accessibility-statement' ],
     ];
 
     /** The builtins a new store's header menu starts with (not the blog: it may have no posts yet). */
@@ -100,12 +102,12 @@ trait SB_Menus {
 
         return [
             [
-                'id'    => self::new_id( 'menu' ),
+                'id'    => 'menu_header',
                 'name'  => Qwoo_I18n::t( 'Main menu' ),
                 'items' => $main_items,
             ],
             [
-                'id'    => self::new_id( 'menu' ),
+                'id'    => 'menu_footer',
                 'name'  => Qwoo_I18n::t( 'Footer menu' ),
                 'items' => $footer_items,
             ],

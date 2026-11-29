@@ -212,6 +212,7 @@ class Qwoo_I18n {
         '[your business address]'                                                                   => '[כתובת העסק]',
         'More to read'                                                                              => 'עוד לקריאה',
         'Blog'                                                                                      => 'בלוג',
+        'Accessibility statement'                                                                   => 'הצהרת נגישות',
         'All'                                                                                       => 'הכול',
         '← Blog'                                                                                    => '→ בלוג',
         'Cash on delivery'                                                                          => 'מזומן במסירה',

@@ -348,6 +348,10 @@ trait Qwoo_Platform_Migration {
         }
         wp_raise_memory_limit( 'admin' );
 
+        // A new store's template: WebP copies are made later by the background batch, not with every picture.
+        if ( ! empty( $s['package_template'] ) && class_exists( 'Qwoo_Webp' ) ) {
+            Qwoo_Webp::defer();
+        }
         self::$mig          = $s;
         self::$mig_deadline = microtime( true ) + max( 5, (int) self::$mig_seconds );
         self::$mig_rated    = [];
