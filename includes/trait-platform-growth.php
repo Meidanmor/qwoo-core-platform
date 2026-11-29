@@ -158,7 +158,7 @@ trait Qwoo_Platform_Growth {
                 return [ 'count' => Qwoo_Email_Marketing::audience( $segment, max( 7, (int) ( $p['segment_days'] ?? 90 ) ) ), 'sampled' => false ];
             case 'campaign_test':
                 $row = $id ? Qwoo_Email_Marketing::campaign_row( $id ) : null;
-                return $row ? Qwoo_Email_Marketing::send_test( $row, (string) ( $p['to'] ?? '' ) ) : new WP_Error( 'missing', 'Save the email first.' );
+                return $row ? Qwoo_Email_Marketing::send_test( $row, (string) ( $p['to'] ?? '' ), (string) ( $p['test_name'] ?? '' ) ) : new WP_Error( 'missing', 'Save the email first.' );
             case 'campaign_send':
                 return Qwoo_Email_Marketing::start( $id, (int) ( $p['send_at'] ?? 0 ) );
             case 'campaign_cancel':

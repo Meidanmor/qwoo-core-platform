@@ -467,19 +467,31 @@ class Qwoo_Email_Marketing {
         $html     = self::render( (array) $campaign['design'], (string) $campaign['preheader'], $link, self::footer( $unsub ), $first, $email );
         $pixel    = '<img src="' . esc_url( self::base_url() . 'o?' . http_build_query( [ 'i' => $send_id, 'k' => self::sign( 'o' . $send_id ) ] ) ) . '" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;">';
         $html     = str_replace( '</body>', $pixel . '</body>', $html );
-        $subject  = str_replace( [ '{first_name}', '{store_name}' ], [ $first, (string) $settings['from_name'] ], (string) $campaign['subject'] );
+        $subject  = self::fill_subject( (string) $campaign['subject'], $first, (string) $settings['from_name'] );
         if ( ! empty( $settings['ad_label'] ) && (string) $settings['ad_word'] !== '' ) $subject = $settings['ad_word'] . ': ' . $subject;
         return [ 'to' => $email, 'subject' => $subject, 'html' => $html, 'unsubscribe' => $unsub ];
     }
 
-    /** A test to the owner's own address: not counted, no tracking. */
-    public static function send_test( array $campaign, string $to ) {
+    /**
+     * A test to the owner's own address: not counted, no tracking. The name placeholder gets the person's own
+     * first name (the platform sends it), else no name: a sample name read like a wrong recipient ("Hi Dana",
+     * 2026-11-29).
+     */
+    public static function send_test( array $campaign, string $to, string $name = '' ) {
         if ( ! is_email( $to ) ) return new WP_Error( 'email', 'Enter a valid email address.' );
-        $html = self::render( (array) $campaign['design'], (string) $campaign['preheader'], static fn( $u ) => $u, self::footer( self::front_home() ), 'Dana' );
+        $first = trim( explode( ' ', trim( wp_strip_all_tags( $name ) ) )[0] ?? '' );
+        $first = is_email( $first ) ? '' : mb_substr( $first, 0, 40 );
+        $html = self::render( (array) $campaign['design'], (string) $campaign['preheader'], static fn( $u ) => $u, self::footer( self::front_home() ), $first );
         // The subject's placeholders filled like a real send (a test showed "{first_name}, …", owner 2026-11-25).
-        $subject = str_replace( [ '{first_name}', '{store_name}' ], [ 'Dana', (string) self::settings()['from_name'] ], (string) $campaign['subject'] );
+        $subject = self::fill_subject( (string) $campaign['subject'], $first, (string) self::settings()['from_name'] );
         $ok   = wp_mail( $to, '[Test] ' . $subject, $html, [ 'Content-Type: text/html; charset=UTF-8' ] );
         return $ok ? [ 'ok' => true ] : new WP_Error( 'mail', 'The test couldn\'t be sent.' );
+    }
+
+    /** The subject's placeholders; with no name, "{first_name}" goes with the space before it ("Hi {first_name}," → "Hi,"). */
+    private static function fill_subject( string $subject, string $first, string $store ): string {
+        if ( $first === '' ) $subject = (string) preg_replace( '/[ \x{00A0}]*\{first_name\}/u', '', $subject );
+        return trim( str_replace( [ '{first_name}', '{store_name}' ], [ $first, $store ], $subject ), " ,\t" );
     }
 
     public static function preview_html( array $in ): string {

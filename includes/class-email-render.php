@@ -294,6 +294,8 @@ class Qwoo_Email_Render {
         }
         $tokens = (array) ( $ctx['tokens'] ?? [] );
         $tokens += [ '{store_name}' => html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ), '{first_name}' => '' ];
+        // No name: the placeholder goes with the space before it ("Hi {first_name}," → "Hi,", not "Hi ,").
+        if ( (string) $tokens['{first_name}'] === '' ) $body = (string) preg_replace( '/(?:[ \x{00A0}]|&nbsp;)*\{first_name\}/u', '', $body );
         $body   = strtr( $body, array_map( static fn( $v ) => esc_html( (string) $v ), $tokens ) );
         $body   = self::front_photos( $body );
         $footer = (string) ( $ctx['footer'] ?? '' );
