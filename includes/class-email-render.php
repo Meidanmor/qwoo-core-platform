@@ -36,6 +36,27 @@ class Qwoo_Email_Render {
 
     /* ---------------- cleaning ---------------- */
 
+    /** Relative luminance of a #rgb / #rrggbb colour (0 dark … 1 light), null when it isn't one. */
+    private static function luminance( string $hex ): ?float {
+        $h = ltrim( trim( $hex ), '#' );
+        if ( strlen( $h ) === 3 ) $h = $h[0] . $h[0] . $h[1] . $h[1] . $h[2] . $h[2];
+        if ( ! preg_match( '/^[0-9a-f]{6}$/i', $h ) ) return null;
+        $c = array_map( static function ( $p ) {
+            $v = hexdec( $p ) / 255;
+            return $v <= 0.03928 ? $v / 12.92 : ( ( $v + 0.055 ) / 1.055 ) ** 2.4;
+        }, str_split( $h, 2 ) );
+        return 0.2126 * $c[0] + 0.7152 * $c[1] + 0.0722 * $c[2];
+    }
+
+    /** The text colour when it reads on the background (contrast 3:1 or more), else white or near black, whichever reads (2026-11-29: dark "Lumi" on a navy header). */
+    private static function readable_on( string $ink, string $bg ): string {
+        $li = self::luminance( $ink );
+        $lb = self::luminance( $bg );
+        if ( $lb === null ) return $ink;
+        if ( $li !== null && ( max( $li, $lb ) + 0.05 ) / ( min( $li, $lb ) + 0.05 ) >= 3 ) return $ink;
+        return $lb < 0.4 ? '#ffffff' : '#111111';
+    }
+
     private static function hex( $v, string $fallback ): string {
         return sanitize_hex_color( (string) $v ) ?: $fallback;
     }
@@ -342,6 +363,8 @@ class Qwoo_Email_Render {
         $gap   = (int) ( $r['gap'] ?? 0 );
         $cells = '';
         $any   = false;
+        // The colour behind this row's blocks (the store name in place of an SVG logo must be readable on it).
+        $env['row_bg'] = ! empty( $r['bg'] ) ? (string) $r['bg'] : (string) $env['s']['content_bg'];
         foreach ( $row['cols'] as $i => $col ) {
             $inner = '';
             foreach ( $col as $block ) {
@@ -393,7 +416,8 @@ class Qwoo_Email_Render {
                 $url = self::picture( (string) ( $d['url'] ?? '' ) ) ?: (string) ( $ctx['logo'] ?? '' );
                 // Gmail and Outlook show no SVG pictures (a broken image and the alt text): the store name instead (2026-11-25).
                 if ( $url === '' || self::is_svg( $url ) ) {
-                    return '<div style="font-family:' . $font . ';font-size:22px;font-weight:bold;color:' . esc_attr( $s['color'] ) . ';text-align:' . self::align( (string) $d['align'], $env ) . ';">{store_name}</div>';
+                    $ink = self::readable_on( (string) $s['color'], (string) ( $env['row_bg'] ?? $s['content_bg'] ) );
+                    return '<div style="font-family:' . $font . ';font-size:22px;font-weight:bold;color:' . esc_attr( $ink ) . ';text-align:' . self::align( (string) $d['align'], $env ) . ';">{store_name}</div>';
                 }
                 $front = class_exists( 'Qwoo_Technical_Settings' ) ? rtrim( Qwoo_Technical_Settings::get_primary_frontend_domain(), '/' ) : '';
                 $img   = '<img src="' . esc_url( $url ) . '" alt="{store_name}" width="' . (int) $d['width'] . '" style="display:inline-block;width:' . (int) $d['width'] . 'px;max-width:100%;height:auto;border:0;">';
