@@ -2026,7 +2026,7 @@ abstract class Shop_Builder_Constants {
                     // `start`: what a newly added block begins with (the dashboard's Add block, the default
                     // shop template, the AI). Saved blocks keep their own values; the field defaults stay.
                     'start' => [
-                            'data'  => [ 'show_search' => false, 'show_categories' => true, 'show_price' => true, 'show_attributes' => true, 'show_stock' => true,
+                            'data'  => [ 'show_search' => false, 'show_categories' => true, 'show_price' => true, 'show_attributes' => true, 'show_stock' => true, 'show_counts' => true,
                                     'heading_size' => [ 'desktop' => '18px' ], 'heading_weight' => '700' ],
                             'style' => [
                                     'box_padding'  => [ 'desktop' => [ 'top' => '20px', 'right' => '20px', 'bottom' => '20px', 'left' => '20px' ], 'mobile' => [ 'top' => '0', 'right' => '0', 'bottom' => '0', 'left' => '0' ] ],
@@ -2055,7 +2055,7 @@ abstract class Shop_Builder_Constants {
                                     'help' => 'Empty: all of them. Shown in this order. Only shared details (Products → Attributes) can filter.' ],
                             'show_stock'      => [ 'type' => 'toggle', 'label' => '"In stock only" switch', 'tab' => 'content', 'default' => false ],
                             'show_counts'     => [ 'type' => 'toggle', 'label' => 'Show how many products each choice has', 'tab' => 'content', 'default' => false,
-                                    'help' => 'For example Blue (4). The numbers follow the other filters the shopper chose, and a choice with no products is greyed out.' ],
+                                    'help' => 'For example Blue (4), for attributes and categories. The numbers follow the other filters the shopper chose. Choices with no products in the list are always hidden.' ],
                             'ts:heading' => [ 'type' => 'text_style', 'label' => 'Heading', 'parts' => [ 'font', 'size', 'weight', 'color' ] ],
                     ],
             ],
