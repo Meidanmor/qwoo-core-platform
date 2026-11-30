@@ -400,10 +400,25 @@ class Qwoo_Email_Render {
         return 'font-family:' . $font . ';font-size:' . (int) $d['size'] . 'px;font-weight:' . ( (int) ( $d['weight'] ?? 0 ) ?: $default_weight ) . ';line-height:' . ( (float) ( $d['lh'] ?? 0 ) ?: $default_lh ) . ';color:' . esc_attr( ( $d['color'] ?? '' ) ?: $env['s']['color'] ) . ';text-align:' . self::align( (string) ( $d['align'] ?? 'start' ), $env ) . ';';
     }
 
+    /**
+     * A button as a one-cell table (2026-11-30): Gmail's apps dropped the link's own text-align, so a full-width
+     * button showed its words at the start, wrapped ("Shop the Hanukkah / sale"). The cell centres the words
+     * everywhere; a short label never wraps; a full-width button keeps at most 20px side padding.
+     */
     private static function button( array $d, array $env, string $url ): string {
         $s     = $env['s'];
-        $style = 'display:' . ( ! empty( $d['full'] ) ? 'block;text-align:center' : 'inline-block' ) . ';padding:' . (int) ( $d['btnV'] ?? 13 ) . 'px ' . (int) ( $d['btnH'] ?? 26 ) . 'px;border-radius:' . (int) ( $d['radius'] ?? 8 ) . 'px;background:' . esc_attr( ( $d['bg'] ?? '' ) ?: $s['button_bg'] ) . ';color:' . esc_attr( ( $d['color'] ?? '' ) ?: $s['button_color'] ) . ';font-family:' . $env['font'] . ';font-size:' . (int) ( $d['size'] ?? 16 ) . 'px;font-weight:bold;text-decoration:none;';
-        return '<div style="text-align:' . self::align( (string) ( $d['align'] ?? 'center' ), $env ) . ';"><a href="' . esc_url( ( $env['link'] )( $url ) ) . '" style="' . $style . '">' . esc_html( (string) ( $d['label'] ?? '' ) ) . '</a></div>';
+        $full  = ! empty( $d['full'] );
+        $label = (string) ( $d['label'] ?? '' );
+        $bg    = esc_attr( ( $d['bg'] ?? '' ) ?: $s['button_bg'] );
+        $r     = (int) ( $d['radius'] ?? 8 );
+        $padH  = (int) ( $d['btnH'] ?? 26 );
+        if ( $full ) $padH = min( $padH, 20 );
+        $len   = function_exists( 'mb_strlen' ) ? mb_strlen( $label ) : strlen( $label );
+        $align = self::align( (string) ( $d['align'] ?? 'center' ), $env );
+        $style = 'display:block;padding:' . (int) ( $d['btnV'] ?? 13 ) . 'px ' . $padH . 'px;border-radius:' . $r . 'px;background:' . $bg . ';color:' . esc_attr( ( $d['color'] ?? '' ) ?: $s['button_color'] ) . ';font-family:' . $env['font'] . ';font-size:' . (int) ( $d['size'] ?? 16 ) . 'px;font-weight:bold;line-height:1.3;text-decoration:none;text-align:center;' . ( $len <= 28 ? 'white-space:nowrap;' : '' );
+        $table = '<table role="presentation" cellpadding="0" cellspacing="0" border="0"' . ( $full ? ' width="100%"' : '' ) . ' style="border-collapse:separate;' . ( $full ? 'width:100%;' : ( $align === 'center' ? 'margin:0 auto;' : ( $align === 'right' ? 'margin:0 0 0 auto;' : 'margin:0;' ) ) ) . '"><tr><td align="center" bgcolor="' . $bg . '" style="border-radius:' . $r . 'px;background:' . $bg . ';text-align:center;">'
+            . '<a href="' . esc_url( ( $env['link'] )( $url ) ) . '" style="' . $style . '">' . esc_html( $label ) . '</a></td></tr></table>';
+        return '<div style="text-align:' . $align . ';">' . $table . '</div>';
     }
 
     private static function cell( string $type, array $d, array $env, float $share ): string {
