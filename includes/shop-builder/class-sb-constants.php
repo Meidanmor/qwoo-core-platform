@@ -591,10 +591,10 @@ abstract class Shop_Builder_Constants {
             // Moving backgrounds (2026-11-22): any section with a picture or video background (aura src/utils/scroll-scene.js).
             'bg_depth' => [ 'type' => 'select', 'label' => 'Depth While Scrolling', 'tab' => 'style', 'group' => 'Background', 'default' => 'none',
                     'options' => [ 'none' => 'Off', 'gentle' => 'Gentle', 'strong' => 'Strong' ], 'show_if' => [ 'bg_type' => [ 'image', 'video', 'slideshow' ] ],
-                    'help' => 'The background moves slower than the page, so the section feels deep. Phones always get the gentle version.' ],
+                    'help' => 'The background moves slower than the page, so the section feels deep. On phones Strong moves a little less than on computers.' ],
             'bg_zoom' => [ 'type' => 'select', 'label' => 'Slow Zoom', 'tab' => 'style', 'group' => 'Background', 'default' => 'none',
-                    'options' => [ 'none' => 'Off', 'in' => 'Zoom in slowly', 'out' => 'Zoom out slowly' ], 'show_if' => [ 'bg_type' => [ 'image', 'video' ] ],
-                    'help' => 'The background slowly grows (or shrinks) and back, over about 20 seconds. Never for visitors who turned animations off.' ],
+                    'options' => [ 'none' => 'Off', 'in' => 'Zoom in slowly', 'out' => 'Zoom out slowly', 'in_fast' => 'Zoom in faster', 'out_fast' => 'Zoom out faster' ], 'show_if' => [ 'bg_type' => [ 'image', 'video' ] ],
+                    'help' => 'The background grows (or shrinks) and back: slowly over about 20 seconds, faster over about 9. Never for visitors who turned animations off.' ],
 
             'text_color' => [ 'type' => 'color', 'label' => 'Default Text Color', 'tab' => 'style', 'group' => 'Colors & Border', 'responsive' => true, 'screens' => true ],
             'border_radius' => [ 'type' => 'length', 'label' => 'Corner Radius', 'tab' => 'style', 'group' => 'Colors & Border', 'responsive' => true, 'screens' => true, 'placeholder' => 'e.g. 12px' ],
