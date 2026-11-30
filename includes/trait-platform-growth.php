@@ -194,7 +194,7 @@ trait Qwoo_Platform_Growth {
 
             /* Automations */
             case 'flow_test':
-                return Qwoo_Automations::test( sanitize_key( (string) ( $p['id'] ?? '' ) ), (string) ( $p['to'] ?? '' ) );
+                return Qwoo_Automations::test( sanitize_key( (string) ( $p['id'] ?? '' ) ), (string) ( $p['to'] ?? '' ), (string) ( $p['test_name'] ?? '' ) );
             case 'flows':
                 return [ 'flows' => Qwoo_Automations::overview(), 'allowed' => Qwoo_Automations::allowed(), 'statuses' => array_keys( wc_get_order_statuses() ), 'audiences' => Qwoo_Personalization::audiences(), 'categories' => Qwoo_Personalization::categories() ] + Qwoo_Automations::rule_choices();
             case 'flow_save':

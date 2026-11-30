@@ -107,6 +107,13 @@ class Qwoo_Platform_Connection {
         }
 
         $sent = self::call( $c, 'mail', $mail, 15 );
+        // One more try when the platform couldn't be reached or its server was busy (502 / 503 / 504), before WordPress
+        // sends by itself (that mail has no DKIM and is mostly lost: the owner's first test email of 2026-11-29 never
+        // came, the resend did). A timeout is tried again only for a test email (a second copy of an order email is worse).
+        if ( $sent === null && ( self::$last_fail === 'connect' || self::$last_fail === 'busy' || ( self::$last_fail === 'timeout' && strpos( $mail['subject'], '[Test]' ) === 0 ) ) ) {
+            sleep( 1 );
+            $sent = self::call( $c, 'mail', $mail, 20 );
+        }
         if ( $sent === null ) {
             return null; // logged by call(); WordPress tries itself
         }
@@ -251,7 +258,11 @@ class Qwoo_Platform_Connection {
         return $c ? self::call( $c, 'marketing-mail', $body, 40 ) : null;
     }
 
+    /** Why the last call failed: connect | timeout | busy (502-504) | other. */
+    private static $last_fail = '';
+
     private static function call( array $c, $action, array $body = [], $timeout = 20 ) {
+        self::$last_fail = '';
         $url = rtrim( $c['platform_url'], '/' ) . '/wp-json/qwoo-platform/v1/stores/' . (int) $c['store_id'] . '/' . $action;
 
         $response = wp_remote_post( $url, [
@@ -264,11 +275,14 @@ class Qwoo_Platform_Connection {
         ] );
 
         if ( is_wp_error( $response ) ) {
-            error_log( "Qwoo platform {$action} failed: " . $response->get_error_message() );
+            $msg             = $response->get_error_message();
+            self::$last_fail = stripos( $msg, 'timed out' ) !== false || stripos( $msg, 'cURL error 28' ) !== false ? 'timeout' : 'connect';
+            error_log( "Qwoo platform {$action} failed: " . $msg );
             return null;
         }
         $code = (int) wp_remote_retrieve_response_code( $response );
         if ( $code < 200 || $code >= 300 ) {
+            self::$last_fail = in_array( $code, [ 502, 503, 504 ], true ) ? 'busy' : 'other';
             error_log( "Qwoo platform {$action} returned {$code}." );
             return null;
         }

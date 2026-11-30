@@ -298,7 +298,7 @@ class Qwoo_Automations {
     }
 
     /** Sends the flow's emails to the owner right away, without the waits or the rules. Not counted. */
-    public static function test( string $id, string $to ) {
+    public static function test( string $id, string $to, string $name = '' ) {
         if ( ! is_email( $to ) ) return new WP_Error( 'email', 'Enter a valid email address.' );
         foreach ( self::flows() as $flow ) {
             if ( $flow['id'] !== $id ) continue;
@@ -306,7 +306,7 @@ class Qwoo_Automations {
             foreach ( (array) $flow['steps'] as $step ) {
                 if ( $step['type'] !== 'email' || empty( $step['campaign_id'] ) ) continue;
                 $row = Qwoo_Email_Marketing::campaign_row( (int) $step['campaign_id'] );
-                if ( $row && ! is_wp_error( Qwoo_Email_Marketing::send_test( $row, $to ) ) ) $sent++;
+                if ( $row && ! is_wp_error( Qwoo_Email_Marketing::send_test( $row, $to, $name ) ) ) $sent++;
             }
             return [ 'sent' => $sent ];
         }
