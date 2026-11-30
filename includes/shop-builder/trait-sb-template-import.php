@@ -313,6 +313,9 @@ trait SB_Template_Import {
         // A new store's app icon, while it has no icon or logo of its own: the name's first letter on the main
         // colour (2026-11-29, platform_sync_icons). Made again when the name or the colour changes.
         $final['branding']['letter_icon'] = true;
+        // The cookie banner is on in every store (Qwoo_Custom_Code, on unless turned off); a new store's
+        // Home asks the owner to check its text and look once (2026-11-30). add_option: never again once seen.
+        add_option( 'qwoo_cookie_review', 'waiting', '', false );
         // The legal pages and the accessibility statement in the footer menu.
         self::ensure_footer_links( $final );
         // The owner's contact details and social links replace the template's (only what the owner gave).

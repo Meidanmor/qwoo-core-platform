@@ -584,6 +584,9 @@ class Qwoo_Platform_Dashboard {
             // "Add to home screen" is on but the store has no app icon (nor a logo to make one from):
             // the storefront asks no one, and Home tells the owner (2026-11-20).
             'app_icon_missing' => self::app_icon_missing(),
+            // Home → "Your store shows a cookie banner" (new stores, 2026-11-30) until the owner opens or saves
+            // Settings → Cookie banner. banner = whether it shows (the owner may have turned it off).
+            'cookie_review'    => self::cookie_review(),
             // Home → "Your logo" (2026-11-29): stores made from now on, while they have no logo and the owner
             // hasn't chosen to keep the name as text. letter = the app icon's letter, for the card's picture.
             'logo_card'        => self::logo_card(),
@@ -2001,6 +2004,13 @@ class Qwoo_Platform_Dashboard {
         return Shop_Settings_Builder::platform_save( self::to_arrays( $options ), self::to_arrays( $pages ), $custom, $menus, $layouts, $sync, $loops, $loops_default, $popups );
     }
 
+    private static function cookie_review() {
+        if ( get_option( 'qwoo_cookie_review' ) !== 'waiting' || ! class_exists( 'Qwoo_Custom_Code' ) ) return null;
+        $v = get_option( Qwoo_Custom_Code::OPTION, [] );
+        $c = is_array( $v ) && is_array( $v['consent'] ?? null ) ? $v['consent'] : [];
+        return [ 'banner' => ! array_key_exists( 'banner', $c ) || ! empty( $c['banner'] ) ];
+    }
+
     private static function app_icon_missing() {
         $install = class_exists( 'Qwoo_Push' ) ? (array) ( Qwoo_Push::settings()['install'] ?? [] ) : [];
         if ( empty( $install['on'] ) ) return false;
@@ -2438,6 +2448,16 @@ class Qwoo_Platform_Dashboard {
 
     /** See Qwoo_Custom_Code::save(); `by` (owner | ai) comes from the platform. */
     private static function action_code_save( array $params ) {
+        // The owner opened or saved Settings → Cookie banner: Home stops asking (AI apps' saves don't count).
+        // { consent: { reviewed: true } } alone only marks it (the screen sends it when it opens).
+        $consent = is_array( $params['consent'] ?? null ) ? $params['consent'] : null;
+        if ( $consent !== null && ( $params['by'] ?? '' ) !== 'ai' && get_option( 'qwoo_cookie_review' ) === 'waiting' ) {
+            update_option( 'qwoo_cookie_review', 'done', false );
+        }
+        if ( $consent !== null && array_keys( $consent ) === [ 'reviewed' ] ) {
+            unset( $params['consent'] );
+            if ( ! array_diff( array_keys( $params ), [ 'by' ] ) ) return Qwoo_Custom_Code::dashboard_state();
+        }
         $out = Qwoo_Custom_Code::save( $params );
         return isset( $out['error'] ) ? new WP_Error( 'qwoo_code', $out['error'], [ 'status' => 400 ] ) : $out;
     }
