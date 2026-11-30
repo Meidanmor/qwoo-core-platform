@@ -1002,6 +1002,14 @@ abstract class Shop_Builder_Constants {
                             'alignment' => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'content', 'responsive' => true,
                                     'options' => self::ALIGN_OPTIONS, 'default' => 'default' ],
                             'ts:title' => [ 'type' => 'text_style', 'label' => 'Title', 'default_font' => 'headings', 'keys' => [ 'size' => 'font_size', 'weight' => 'font_weight' ], 'placeholders' => [ 'size' => 'e.g. 48px or 3rem' ] ],
+                            // Gradient Text (owner, 2026-11-30): two or three colours; the fallback colour shows where a browser can't draw it.
+                            'title_gradient'          => [ 'type' => 'toggle', 'label' => 'Gradient Text', 'tab' => 'style', 'group' => 'Title', 'text_style' => 'title', 'subgroup' => 'Gradient' ],
+                            'title_gradient_from'     => [ 'type' => 'color', 'label' => 'Gradient Start', 'tab' => 'style', 'group' => 'Title', 'text_style' => 'title', 'subgroup' => 'Gradient', 'show_if' => [ 'title_gradient' => true ] ],
+                            'title_gradient_mid'      => [ 'type' => 'color', 'label' => 'Gradient Middle (optional)', 'tab' => 'style', 'group' => 'Title', 'text_style' => 'title', 'subgroup' => 'Gradient', 'show_if' => [ 'title_gradient' => true ] ],
+                            'title_gradient_to'       => [ 'type' => 'color', 'label' => 'Gradient End', 'tab' => 'style', 'group' => 'Title', 'text_style' => 'title', 'subgroup' => 'Gradient', 'show_if' => [ 'title_gradient' => true ] ],
+                            'title_gradient_angle'    => [ 'type' => 'number', 'label' => 'Gradient Angle (°)', 'tab' => 'style', 'group' => 'Title', 'text_style' => 'title', 'subgroup' => 'Gradient', 'min' => 0, 'max' => 360, 'default' => 90, 'show_if' => [ 'title_gradient' => true ] ],
+                            'title_gradient_fallback' => [ 'type' => 'color', 'label' => 'Fallback Color (older browsers)', 'tab' => 'style', 'group' => 'Title', 'text_style' => 'title', 'subgroup' => 'Gradient', 'show_if' => [ 'title_gradient' => true ],
+                                    'help' => 'Shown where a browser can\'t draw gradient text, and in the accessibility tool\'s high contrast. Empty: the start color.' ],
                             'ts:subtitle' => [ 'type' => 'text_style', 'label' => 'Subtitle' ],
                     ],
             ],
@@ -1016,6 +1024,14 @@ abstract class Shop_Builder_Constants {
                             'alignment'  => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'content', 'responsive' => true,
                                     'options' => self::ALIGN_OPTIONS, 'default' => 'default' ],
                             'ts:text' => [ 'type' => 'text_style', 'label' => 'Text', 'parts' => [ 'font', 'size', 'weight', 'line_height', 'color', 'spacing', 'case' ], 'keys' => [ 'font' => 'font', 'size' => 'font_size', 'weight' => 'font_weight', 'line_height' => 'line_height', 'color' => 'text_color' ] ],
+                            // Gradient Text (owner, 2026-11-30): two or three colours; the fallback colour shows where a browser can't draw it.
+                            'text_gradient'          => [ 'type' => 'toggle', 'label' => 'Gradient Text', 'tab' => 'style', 'group' => 'Text', 'text_style' => 'text', 'subgroup' => 'Gradient' ],
+                            'text_gradient_from'     => [ 'type' => 'color', 'label' => 'Gradient Start', 'tab' => 'style', 'group' => 'Text', 'text_style' => 'text', 'subgroup' => 'Gradient', 'show_if' => [ 'text_gradient' => true ] ],
+                            'text_gradient_mid'      => [ 'type' => 'color', 'label' => 'Gradient Middle (optional)', 'tab' => 'style', 'group' => 'Text', 'text_style' => 'text', 'subgroup' => 'Gradient', 'show_if' => [ 'text_gradient' => true ] ],
+                            'text_gradient_to'       => [ 'type' => 'color', 'label' => 'Gradient End', 'tab' => 'style', 'group' => 'Text', 'text_style' => 'text', 'subgroup' => 'Gradient', 'show_if' => [ 'text_gradient' => true ] ],
+                            'text_gradient_angle'    => [ 'type' => 'number', 'label' => 'Gradient Angle (°)', 'tab' => 'style', 'group' => 'Text', 'text_style' => 'text', 'subgroup' => 'Gradient', 'min' => 0, 'max' => 360, 'default' => 90, 'show_if' => [ 'text_gradient' => true ] ],
+                            'text_gradient_fallback' => [ 'type' => 'color', 'label' => 'Fallback Color (older browsers)', 'tab' => 'style', 'group' => 'Text', 'text_style' => 'text', 'subgroup' => 'Gradient', 'show_if' => [ 'text_gradient' => true ],
+                                    'help' => 'Shown where a browser can\'t draw gradient text, and in the accessibility tool\'s high contrast. Empty: the start color.' ],
                     ],
             ],
 
@@ -3952,7 +3968,8 @@ abstract class Shop_Builder_Constants {
 
     /** Inline-only HTML for short rich-text fields (headings, hero title, footer). */
     const RICH_TEXT_ALLOWED_TAGS = [
-            'span'   => [ 'class' => [], 'style' => [], 'data-copy' => [], 'data-look' => [], 'data-end' => [], 'data-ends' => [], 'data-ok' => [] ],
+            // data-c / data-g / data-ga: coloured and gradient words (text_colors()); data-copy …: codes to copy (copy_codes()).
+            'span'   => [ 'class' => [], 'style' => [], 'data-copy' => [], 'data-look' => [], 'data-end' => [], 'data-ends' => [], 'data-ok' => [], 'data-c' => [], 'data-g' => [], 'data-ga' => [] ],
             'strong' => [],
             'em'     => [],
             'b'      => [],
@@ -3965,7 +3982,7 @@ abstract class Shop_Builder_Constants {
     const HTML_ALLOWED_TAGS = [
             'p'      => [ 'style' => [] ],
             'br'     => [],
-            'span'   => [ 'style' => [], 'data-copy' => [], 'data-look' => [], 'data-end' => [], 'data-ends' => [], 'data-ok' => [] ],
+            'span'   => [ 'style' => [], 'data-copy' => [], 'data-look' => [], 'data-end' => [], 'data-ends' => [], 'data-ok' => [], 'data-c' => [], 'data-g' => [], 'data-ga' => [] ],
             'strong' => [],
             'em'     => [],
             'b'      => [],

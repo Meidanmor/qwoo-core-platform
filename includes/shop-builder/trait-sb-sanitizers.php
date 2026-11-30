@@ -197,7 +197,7 @@ trait SB_Sanitizers {
                 return sanitize_textarea_field( is_scalar( $value ) ? (string) $value : '' );
 
             case 'rich_text':
-                return self::copy_codes( wp_kses( is_scalar( $value ) ? (string) $value : '', self::RICH_TEXT_ALLOWED_TAGS ) );
+                return self::text_colors( self::copy_codes( wp_kses( is_scalar( $value ) ? (string) $value : '', self::RICH_TEXT_ALLOWED_TAGS ) ) );
 
             // The HTML block's code, kept as the owner wrote it: the storefront only ever runs it inside a sealed
             // frame on another address, never in the page (aura HtmlBlock.vue). Valid UTF-8, no NUL, size cap.
@@ -365,7 +365,7 @@ trait SB_Sanitizers {
 
     /** Text block HTML: whitelisted tags; links opening in a new tab get rel=noopener. */
     private static function sanitize_html_value( $html ) {
-        $html = self::copy_codes( wp_kses( $html, self::HTML_ALLOWED_TAGS ) );
+        $html = self::text_colors( self::copy_codes( wp_kses( $html, self::HTML_ALLOWED_TAGS ) ) );
         return preg_replace_callback( '/<a\s[^>]*target=("|\')_blank\1[^>]*>/i', function ( $m ) {
             return stripos( $m[0], 'rel=' ) === false
                     ? substr( $m[0], 0, -1 ) . ' rel="noopener noreferrer">'
@@ -426,6 +426,31 @@ trait SB_Sanitizers {
             $out  = '<span data-copy="' . esc_attr( $code ) . '" data-look="' . $look . '" data-end="' . $end . '" data-ok="' . ( empty( $i['ok'] ) ? '0' : '1' ) . '"';
             if ( ! empty( $i['ends'] ) ) $out .= ' data-ends="' . esc_attr( $i['ends'] ) . '"';
             return $out . '>';
+        }, $html );
+    }
+
+    /**
+     * Coloured and gradient words inside text (owner, 2026-11-30): <span data-c="global:accent|#hex"> one colour;
+     * <span data-g="from,to[,middle]" data-ga="0-360" data-c="fallback"> a gradient. Each colour is a store colour
+     * (global:primary | secondary | accent | text) or a hex; anything else on the span goes, and a span with no valid
+     * colour becomes a plain <span>. The storefront draws them (aura src/utils/text-colors.js).
+     */
+    public static function text_colors( string $html ): string {
+        if ( strpos( $html, 'data-c' ) === false && strpos( $html, 'data-g' ) === false ) return $html;
+        return (string) preg_replace_callback( '/<span\b([^>]*\bdata-(?:c|g)\s*=[^>]*)>/i', static function ( $m ) {
+            if ( preg_match( '/\bdata-copy\s*=/i', $m[1] ) ) return $m[0];
+            $attr = static function ( string $name ) use ( $m ): string {
+                return preg_match( '/\b' . preg_quote( $name, '/' ) . '\s*=\s*("([^"]*)"|\'([^\']*)\')/i', $m[1], $a ) ? html_entity_decode( (string) ( $a[2] !== '' ? $a[2] : ( $a[3] ?? '' ) ), ENT_QUOTES ) : '';
+            };
+            $c     = self::sanitize_color_value( $attr( 'data-c' ), false );
+            $stops = array_values( array_filter( array_map( static fn( $s ) => self::sanitize_color_value( $s, false ), array_slice( explode( ',', $attr( 'data-g' ) ), 0, 3 ) ) ) );
+            if ( count( $stops ) >= 2 ) {
+                $out = '<span data-g="' . esc_attr( implode( ',', $stops ) ) . '"';
+                $ga  = $attr( 'data-ga' );
+                if ( is_numeric( $ga ) && (float) $ga >= 0 && (float) $ga <= 360 ) $out .= ' data-ga="' . (int) round( (float) $ga ) . '"';
+                return $out . ( $c !== '' ? ' data-c="' . esc_attr( $c ) . '"' : '' ) . '>';
+            }
+            return $c !== '' ? '<span data-c="' . esc_attr( $c ) . '">' : '<span>';
         }, $html );
     }
 

@@ -77,9 +77,29 @@ class Qwoo_Email_Render {
 
     private static function clean_html( string $html ): string {
         $html = str_replace( [ '<div>', '</div>' ], [ '<p>', '</p>' ], $html );
-        $html = wp_kses( $html, [ 'a' => [ 'href' => true ], 'b' => [], 'strong' => [], 'em' => [], 'i' => [], 'u' => [], 'br' => [], 'p' => [], 'ul' => [], 'ol' => [], 'li' => [] ], [ 'http', 'https', 'mailto' ] );
+        $html = self::solid_spans( $html );
+        $html = wp_kses( $html, [ 'a' => [ 'href' => true ], 'b' => [], 'strong' => [], 'em' => [], 'i' => [], 'u' => [], 'br' => [], 'p' => [], 'ul' => [], 'ol' => [], 'li' => [], 'span' => [ 'style' => true ] ], [ 'http', 'https', 'mailto' ] );
         // wp_kses leaves "alert(1)" of a javascript: link: what isn't a full address stops being a link.
         return (string) preg_replace( '/<a\s+href="(?!https?:|mailto:)[^"]*"\s*>/i', '<a>', (string) $html );
+    }
+
+    /**
+     * Coloured or gradient words copied from a Store builder text (<span data-c / data-g>, 2026-11-30): mail apps
+     * can't draw gradient text (it would turn see-through), so each keeps one solid colour, its fallback (data-c) or
+     * the gradient's first colour, with store colours read from Branding. Every other span loses its attributes.
+     */
+    private static function solid_spans( string $html ): string {
+        if ( stripos( $html, '<span' ) === false ) return $html;
+        $opts    = get_option( 'shop_builder_options', [] );
+        $palette = is_array( $opts['branding']['global_colors'] ?? null ) ? $opts['branding']['global_colors'] : [];
+        return (string) preg_replace_callback( '/<span\b([^>]*)>/i', static function ( $m ) use ( $palette ) {
+            $get = static fn( string $n ) => preg_match( '/\b' . $n . '\s*=\s*("([^"]*)"|\'([^\']*)\')/i', $m[1], $a ) ? html_entity_decode( (string) ( $a[2] !== '' ? $a[2] : ( $a[3] ?? '' ) ), ENT_QUOTES ) : '';
+            $pick = trim( $get( 'data-c' ) );
+            if ( $pick === '' ) $pick = trim( (string) explode( ',', $get( 'data-g' ) )[0] );
+            if ( strpos( $pick, 'global:' ) === 0 ) $pick = (string) ( $palette[ substr( $pick, 7 ) ] ?? '' );
+            $hex = sanitize_hex_color( $pick );
+            return $hex ? '<span style="color:' . $hex . '">' : '<span>';
+        }, $html );
     }
 
     private static function links( $raw ): array {
