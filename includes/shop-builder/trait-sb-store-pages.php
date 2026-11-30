@@ -217,9 +217,11 @@ trait SB_Store_Pages {
      */
     public static function ensure_footer_links( array &$options ) {
         $legal = [];
+        $paths = []; // page id => its address ("privacy-policy")
         foreach ( self::custom_pages_of( $options ) as $page ) {
             if ( in_array( $page['role'] ?? '', [ 'privacy', 'terms', 'returns' ], true ) && ( $page['status'] ?? 'publish' ) === 'publish' ) {
                 $legal[] = (string) $page['id'];
+                $paths[ (string) $page['id'] ] = trim( (string) ( $page['slug'] ?? '' ), '/' );
             }
         }
         $menus = self::menus_of( $options );
@@ -256,9 +258,16 @@ trait SB_Store_Pages {
         }
         if ( $target === false ) return false;
         $have = [];
+        // A link typed as an address counts too (gchlim run 3: the starter's footer menu has the legal pages as
+        // "/privacy-policy"… links, so every new store listed them twice).
         $flat = static function ( $items ) use ( &$flat, &$have ) {
             foreach ( (array) $items as $it ) {
                 $have[] = ( $it['type'] ?? '' ) . ':' . ( $it['ref'] ?? '' );
+                if ( ( $it['type'] ?? '' ) === 'custom' && (string) ( $it['url'] ?? '' ) !== '' ) {
+                    $path = (string) wp_parse_url( (string) $it['url'], PHP_URL_PATH );
+                    $path = trim( preg_replace( '#^/(?:[a-z]{2})(?=/)#', '', $path ), '/' );
+                    if ( $path !== '' ) $have[] = 'path:' . rawurldecode( $path );
+                }
                 if ( ! empty( $it['children'] ) ) $flat( $it['children'] );
             }
         };
@@ -266,9 +275,11 @@ trait SB_Store_Pages {
         $add  = static fn( $type, $ref ) => [ 'id' => self::new_id( 'mi' ), 'type' => $type, 'ref' => (string) $ref, 'label' => '', 'url' => '', 'new_tab' => false, 'children' => [] ];
         $more = [];
         foreach ( $legal as $id ) {
-            if ( ! in_array( 'page:' . $id, $have, true ) ) $more[] = $add( 'page', $id );
+            if ( in_array( 'page:' . $id, $have, true ) ) continue;
+            if ( ( $paths[ $id ] ?? '' ) !== '' && in_array( 'path:' . rawurldecode( $paths[ $id ] ), $have, true ) ) continue;
+            $more[] = $add( 'page', $id );
         }
-        if ( class_exists( 'Qwoo_Accessibility' ) && ! in_array( 'builtin:accessibility', $have, true ) ) {
+        if ( class_exists( 'Qwoo_Accessibility' ) && ! in_array( 'builtin:accessibility', $have, true ) && ! in_array( 'path:accessibility-statement', $have, true ) ) {
             $more[] = $add( 'builtin', 'accessibility' );
         }
         if ( ! $more ) return false;

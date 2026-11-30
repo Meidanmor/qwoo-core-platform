@@ -962,7 +962,7 @@ class Qwoo_Platform_Dashboard {
         // The address (/product/<slug>): left alone when missing.
         $slug = null;
         if ( array_key_exists( 'slug', $f ) ) {
-            $slug = sanitize_title( mb_substr( (string) $f['slug'], 0, 190 ) );
+            $slug = self::clean_slug( (string) $f['slug'] );
         }
         // Search engine listing: left alone when missing.
         $seo = null;
@@ -1057,6 +1057,12 @@ class Qwoo_Platform_Dashboard {
         if ( $c['slug'] ) {
             // WordPress keeps the old one (_wp_old_slug): the old address redirects.
             $product->set_slug( $c['slug'] );
+        } elseif ( (string) $product->get_slug() === '' ) {
+            // A new product with no address of its own: made from the name without marks like "·" (gchlim run 3).
+            $auto = self::clean_slug( (string) $product->get_name() );
+            if ( $auto !== '' ) {
+                $product->set_slug( $auto );
+            }
         }
         if ( $c['shipping'] !== null ) {
             $product->set_weight( $c['shipping']['weight'] );
@@ -3580,6 +3586,13 @@ class Qwoo_Platform_Dashboard {
     private static function to_text( $html ) {
         $text = preg_replace( [ '/<br\s*\/?>/i', '/<\/p>\s*/i' ], [ "\n", "\n\n" ], (string) $html );
         return trim( html_entity_decode( wp_strip_all_tags( $text, false ), ENT_QUOTES ) );
+    }
+
+    /** An address part from a slug or a name: marks like · • # | and other punctuation dropped, then WordPress's own cleaning. */
+    private static function clean_slug( string $text ): string {
+        $text = preg_replace( '/[^\p{L}\p{N}\p{M}\s_%-]+/u', ' ', $text );
+        $text = trim( preg_replace( '/\s+/u', ' ', (string) $text ) );
+        return sanitize_title( mb_substr( $text, 0, 190 ) );
     }
 
     private static function from_text( $text ) {
