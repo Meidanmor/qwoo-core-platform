@@ -247,7 +247,7 @@ class Qwoo_I18n {
         'Add {amount} more for free shipping'                                                       => 'עוד {amount} למשלוח חינם',
         'You get free shipping!'                                                                    => 'קיבלתם משלוח חינם!',
         // Card designs (loop templates): the blocks' starting texts.
-        'Add to cart'                                                                               => 'הוספה לעגלה',
+        'Add to cart'                                                                               => 'הוספה לסל',
         'Choose options'                                                                            => 'בחירת אפשרויות',
         '{count} products'                                                                          => '{count} מוצרים',
         'Verified buyer'                                                                            => 'קנייה מאומתת',
@@ -262,7 +262,7 @@ class Qwoo_I18n {
         'Footer menu'                                                                               => 'תפריט תחתון',
         'Checkout'                                                                                  => 'קופה',
         'View cart'                                                                                 => 'צפייה בעגלה',
-        'Add all to cart'                                                                           => 'הוספת הכל לעגלה',
+        'Add all to cart'                                                                           => 'הוספת הכל לסל',
         'My account'                                                                                => 'החשבון שלי',
         'Shop'                                                                                      => 'חנות',
         'Uncategorized'                                                                             => 'ללא קטגוריה',

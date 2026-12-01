@@ -316,8 +316,9 @@ trait SB_Template_Import {
         // The cookie banner is on in every store (Qwoo_Custom_Code, on unless turned off); a new store's
         // Home asks the owner to check its text and look once (2026-11-30). add_option: never again once seen.
         add_option( 'qwoo_cookie_review', 'waiting', '', false );
-        // The legal pages and the accessibility statement in the footer menu.
-        self::ensure_footer_links( $final );
+        // The legal pages and the accessibility statement in the footer menu; the blog too when the store has posts
+        // or the platform's catalogue will add some (run 5, 2026-12-01: posts were made but nothing linked /blog).
+        self::ensure_footer_links( $final, ! empty( $input['blog'] ) );
         // "My account" buttons that show an icon but never chose one took the default phone icon (2026-12-01).
         self::account_button_icons( $final );
         // The owner's contact details and social links replace the template's (only what the owner gave).
@@ -1063,7 +1064,9 @@ trait SB_Template_Import {
                 $url  = strtolower( (string) ( $d['url'] ?? '' ) );
                 $text = mb_strtolower( wp_strip_all_tags( (string) ( $d['text'] ?? '' ) ) );
                 $acct = strpos( $url, 'account' ) !== false || preg_match( '/my account|sign in|log in|החשבון|התחבר|כניסה/u', $text );
-                if ( ! empty( $d['show_icon'] ) && empty( $d['icon'] ) && $acct ) {
+                // The starter template saved the field's default with the button ("icon": "phone", run 5), so a
+                // phone counts as "never chosen" too: a phone never means My account.
+                if ( ! empty( $d['show_icon'] ) && ( empty( $d['icon'] ) || $d['icon'] === 'phone' ) && $acct ) {
                     $value['data']['icon'] = 'person';
                 }
             }

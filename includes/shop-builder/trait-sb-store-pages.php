@@ -214,8 +214,9 @@ trait SB_Store_Pages {
      * pages were published but no menu linked them, and nothing linked the statement). The menu: the one a
      * footer Menu block shows that already holds a legal page, else the last one a footer Menu block shows,
      * else "Footer menu". Only missing links are added; nothing is removed.
+     * $blog (or published posts already in the store): a Blog link first in that menu, unless a menu links /blog.
      */
-    public static function ensure_footer_links( array &$options ) {
+    public static function ensure_footer_links( array &$options, $blog = false ) {
         $legal = [];
         $paths = []; // page id => its address ("privacy-policy")
         foreach ( self::custom_pages_of( $options ) as $page ) {
@@ -282,10 +283,27 @@ trait SB_Store_Pages {
         if ( class_exists( 'Qwoo_Accessibility' ) && ! in_array( 'builtin:accessibility', $have, true ) && ! in_array( 'path:accessibility-statement', $have, true ) ) {
             $more[] = $add( 'builtin', 'accessibility' );
         }
-        if ( ! $more ) return false;
-        $menus[ $target ]['items'] = array_merge( (array) $menus[ $target ]['items'], $more );
+        $first = [];
+        // Any other menu (the header's too) that already links the blog counts.
+        foreach ( $menus as $i => $m ) {
+            if ( $i !== $target ) $flat( $m['items'] );
+        }
+        if ( ( $blog || self::has_posts() ) && ! in_array( 'builtin:blog', $have, true ) && ! in_array( 'path:blog', $have, true ) ) {
+            $first[] = $add( 'builtin', 'blog' );
+        }
+        if ( ! $more && ! $first ) return false;
+        $menus[ $target ]['items'] = array_merge( $first, (array) $menus[ $target ]['items'], $more );
         $options['menus']          = $menus;
         return true;
+    }
+
+    /** Published blog posts other than WordPress's own "Hello world!". */
+    private static function has_posts() {
+        $ids = get_posts( [ 'post_type' => 'post', 'post_status' => 'publish', 'posts_per_page' => 2, 'fields' => 'ids', 'suppress_filters' => true ] );
+        foreach ( (array) $ids as $id ) {
+            if ( get_post_field( 'post_name', $id ) !== 'hello-world' ) return true;
+        }
+        return false;
     }
 
     private static function ensure_default_header( array &$options, $logo_id, $name ) {
