@@ -5,7 +5,9 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  * Push notifications: the owner's settings (dashboard → Notifications).
  *
  * Option `qwoo_push`:
- *   ask      { when: views | cart | seconds | never, views, seconds, texts: { lang: { title, text, yes, no } } }
+ *   ask      { when: thanks | views | cart | seconds | never, views, seconds, texts: { lang: { title, text, yes, no } }, v }
+ *            thanks (the default since 2026-12-01, owner): on the thank-you page after an order. v 2: saved after that
+ *            change; an older saved "views" / "cart" (the old default, the dashboard saved it with any setting) reads as thanks.
  *   quiet    { on, from 'HH:MM', to 'HH:MM' } (store time; marketing waits until `to`)
  *   cap      marketing notifications a device gets a day at most (order updates and back in stock don't count)
  *   back_form { on, wa, sms }  the "Notify me when it's back" form on sold-out products (push, or email: Qwoo_Back_In_Stock;
@@ -26,6 +28,8 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 class Qwoo_Push {
 
     const OPTION     = 'qwoo_push';
+    /** When the store asks shoppers to turn notifications on (settings() ask.when). */
+    const ASK_WHEN   = [ 'thanks', 'views', 'cart', 'seconds', 'never' ];
     const SENDS      = 'qwoo_push_sends';
     const OWNER_KEY  = 'qwoo_push_owner_key';
 
@@ -138,9 +142,11 @@ class Qwoo_Push {
         $raw = is_array( $raw ) ? $raw : [];
         $ask = (array) ( $raw['ask'] ?? [] );
         $quiet = (array) ( $raw['quiet'] ?? [] );
+        $when = in_array( $ask['when'] ?? '', self::ASK_WHEN, true ) ? $ask['when'] : 'thanks';
+        if ( (int) ( $ask['v'] ?? 0 ) < 2 && in_array( $when, [ 'views', 'cart' ], true ) ) $when = 'thanks';
         $out = [
             'ask' => [
-                'when'    => in_array( $ask['when'] ?? '', [ 'views', 'cart', 'seconds', 'never' ], true ) ? $ask['when'] : 'views',
+                'when'    => $when,
                 'views'   => max( 1, min( 20, (int) ( $ask['views'] ?? 3 ) ) ),
                 'seconds' => max( 3, min( 600, (int) ( $ask['seconds'] ?? 20 ) ) ),
                 'texts'   => (array) ( $ask['texts'] ?? [] ),
@@ -293,7 +299,8 @@ class Qwoo_Push {
                 if ( $clean ) $texts[ $lang ] = $clean;
             }
             $now['ask'] = [
-                'when'    => in_array( $ask['when'] ?? '', [ 'views', 'cart', 'seconds', 'never' ], true ) ? $ask['when'] : 'views',
+                'v'       => 2,
+                'when'    => in_array( $ask['when'] ?? '', self::ASK_WHEN, true ) ? $ask['when'] : 'thanks',
                 'views'   => max( 1, min( 20, (int) ( $ask['views'] ?? 3 ) ) ),
                 'seconds' => max( 3, min( 600, (int) ( $ask['seconds'] ?? 20 ) ) ),
                 'texts'   => $texts,

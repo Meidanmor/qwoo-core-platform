@@ -687,6 +687,7 @@ abstract class Shop_Builder_Constants {
             'check'        => [ 'label' => 'Check',         'icon' => 'check' ],
             'check_circle' => [ 'label' => 'Check circle',  'icon' => 'check_circle' ],
             'star'         => [ 'label' => 'Star',          'icon' => 'star' ],
+            'person'       => [ 'label' => 'Person',        'icon' => 'person' ],
             'favorite'     => [ 'label' => 'Heart',         'icon' => 'favorite' ],
             'shipping'     => [ 'label' => 'Shipping',      'icon' => 'local_shipping' ],
             'verified'     => [ 'label' => 'Verified',      'icon' => 'verified' ],

@@ -318,6 +318,8 @@ trait SB_Template_Import {
         add_option( 'qwoo_cookie_review', 'waiting', '', false );
         // The legal pages and the accessibility statement in the footer menu.
         self::ensure_footer_links( $final );
+        // "My account" buttons that show an icon but never chose one took the default phone icon (2026-12-01).
+        self::account_button_icons( $final );
         // The owner's contact details and social links replace the template's (only what the owner gave).
         if ( $contact ) {
             self::apply_contact_details( $final, $contact );
@@ -1044,5 +1046,29 @@ trait SB_Template_Import {
         } catch ( Exception $e ) {
             return '';
         }
+    }
+
+    /**
+     * A button that links to My account, has "Show an icon" on and no icon of its own (the starter's menu drawer
+     * button, 2026-12-01) showed the field's default, a phone. It gets the person icon. Runs at setup only; any
+     * icon the template or the owner chose stays.
+     */
+    public static function account_button_icons( array &$node ) {
+        foreach ( $node as $key => &$value ) {
+            if ( ! is_array( $value ) ) {
+                continue;
+            }
+            if ( ( $value['type'] ?? '' ) === 'button' && is_array( $value['data'] ?? null ) ) {
+                $d    = $value['data'];
+                $url  = strtolower( (string) ( $d['url'] ?? '' ) );
+                $text = mb_strtolower( wp_strip_all_tags( (string) ( $d['text'] ?? '' ) ) );
+                $acct = strpos( $url, 'account' ) !== false || preg_match( '/my account|sign in|log in|החשבון|התחבר|כניסה/u', $text );
+                if ( ! empty( $d['show_icon'] ) && empty( $d['icon'] ) && $acct ) {
+                    $value['data']['icon'] = 'person';
+                }
+            }
+            self::account_button_icons( $value );
+        }
+        unset( $value );
     }
 }
