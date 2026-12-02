@@ -234,6 +234,9 @@ trait Qwoo_Platform_Growth {
                 if ( empty( $p['consent'] ) ) return new WP_Error( 'consent', '"consent": true is required: the person must have agreed.' );
                 return [ 'result' => Qwoo_Email_Marketing::subscribe( (string) ( $p['email'] ?? '' ), sanitize_text_field( (string) ( $p['name'] ?? '' ) ), 'api', mb_substr( sanitize_text_field( (string) ( $p['consent_text'] ?? 'Sent through the API' ) ), 0, 200 ), '', false ) ];
         }
+        // The rest of Appointments (waitlist, packages, series, forms, people, links…): the engine has its own list
+        // and refuses anything else; the platform's GROWTH_OPS gates what reaches here.
+        if ( strpos( $op, 'appt_' ) === 0 && $op !== 'appt_import' ) return Qwoo_Appointments::dashboard( $op, $p );
         return new WP_Error( 'unknown', 'Unknown action.' );
     }
 

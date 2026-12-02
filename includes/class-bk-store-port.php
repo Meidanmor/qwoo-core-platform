@@ -10,7 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
 
-    const TABLES = [ 'services' => 'qwoo_appt_services', 'bookings' => 'qwoo_appt_bookings', 'staff' => 'qwoo_appt_staff', 'slots' => 'qwoo_appt_slots', 'waitlist' => 'qwoo_appt_waitlist', 'packages' => 'qwoo_appt_packages', 'passes' => 'qwoo_appt_passes' ];
+    const TABLES = [ 'services' => 'qwoo_appt_services', 'bookings' => 'qwoo_appt_bookings', 'staff' => 'qwoo_appt_staff', 'slots' => 'qwoo_appt_slots', 'waitlist' => 'qwoo_appt_waitlist', 'packages' => 'qwoo_appt_packages', 'passes' => 'qwoo_appt_passes', 'forms' => 'qwoo_appt_forms', 'signed' => 'qwoo_appt_signed', 'people' => 'qwoo_appt_people' ];
     const KEYS   = [ 'settings' => 'qwoo_appt_settings', 'calendar' => 'qwoo_appt_calendar', 'busy_gen' => 'qwoo_appt_busy_gen' ];
 
     /* ---- data ---- */
@@ -94,6 +94,7 @@ class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
         parts LONGTEXT NULL,
         series VARCHAR(20) NOT NULL DEFAULT '',
         pass_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        care VARCHAR(10) NOT NULL DEFAULT '',
         created DATETIME NOT NULL,
         updated DATETIME NOT NULL,
         PRIMARY KEY  (id),
@@ -179,6 +180,53 @@ class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
         KEY code (code),
         KEY email (email),
         KEY status (status)
+        ) $charset;" );
+        // Phase 6b: forms, the signed copies (owner-only), people (birthday, messages, no-shows forgiven).
+        dbDelta( 'CREATE TABLE ' . $this->table( 'forms' ) . " (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        status VARCHAR(10) NOT NULL DEFAULT 'active',
+        sort INT NOT NULL DEFAULT 0,
+        data LONGTEXT NULL,
+        created DATETIME NOT NULL,
+        updated DATETIME NOT NULL,
+        PRIMARY KEY  (id)
+        ) $charset;" );
+        dbDelta( 'CREATE TABLE ' . $this->table( 'signed' ) . " (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        form_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        booking_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        form_name VARCHAR(120) NOT NULL DEFAULT '',
+        name VARCHAR(190) NOT NULL DEFAULT '',
+        email VARCHAR(190) NOT NULL DEFAULT '',
+        phone VARCHAR(40) NOT NULL DEFAULT '',
+        answers LONGTEXT NULL,
+        signature LONGTEXT NULL,
+        lang VARCHAR(8) NOT NULL DEFAULT '',
+        ip_hash VARCHAR(40) NOT NULL DEFAULT '',
+        status VARCHAR(10) NOT NULL DEFAULT 'signed',
+        expires_utc DATETIME NULL,
+        created DATETIME NOT NULL,
+        PRIMARY KEY  (id),
+        KEY form_email (form_id,email),
+        KEY booking_id (booking_id),
+        KEY phone (phone)
+        ) $charset;" );
+        dbDelta( 'CREATE TABLE ' . $this->table( 'people' ) . " (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        email VARCHAR(190) NOT NULL DEFAULT '',
+        phone VARCHAR(40) NOT NULL DEFAULT '',
+        name VARCHAR(190) NOT NULL DEFAULT '',
+        birthday VARCHAR(5) NOT NULL DEFAULT '',
+        care_ok TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        optout TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        noshow_base INT UNSIGNED NOT NULL DEFAULT 0,
+        sent LONGTEXT NULL,
+        created DATETIME NOT NULL,
+        updated DATETIME NOT NULL,
+        PRIMARY KEY  (id),
+        KEY email (email),
+        KEY phone (phone),
+        KEY birthday (birthday)
         ) $charset;" );
         update_option( Qwoo_Appointments::DB_OPTION, Qwoo_Appointments::DB_VERSION, false );
     }

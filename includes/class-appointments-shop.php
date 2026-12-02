@@ -111,6 +111,9 @@ class Qwoo_Appointments_Shop {
             // Phase 6a: add-ons, and whether it can be added to another service's visit.
             'addons' => Qwoo_Appointments::public_addons( $s ),
             'together' => ! empty( $s['together'] ),
+            // Phase 6b: the rules shown before booking, and the form it asks for (its questions come when needed).
+            'policy' => Qwoo_Appointments::policy( $s ),
+            'form' => ( $sf = Qwoo_Appointments::service_form( $s ) ) ? [ 'name' => $sf[0]['name'], 'when' => $sf[1] ] : null,
         ];
     }
 
@@ -130,6 +133,8 @@ class Qwoo_Appointments_Shop {
             // Phase 6a: the waitlist and the packages customers can buy here (through the cart).
             'waitlist' => [ 'on' => $settings['waitlist']['on'], 'mode' => $settings['waitlist']['mode'] ],
             'packages' => array_values( array_map( static fn( $p ) => Qwoo_Appointments::public_package( $p ) + [ 'buy' => (bool) Qwoo_Appointments::package_product( (int) $p['id'] ) ], Qwoo_Appointments::packages( true ) ) ),
+            // Phase 6b: ask for a birthday / "send me news" at booking.
+            'care' => [ 'birthday' => $settings['care']['birthday']['on'] && $settings['care']['birthday']['ask'], 'consent' => $settings['care']['birthday']['on'] || $settings['care']['winback']['on'] ],
         ] );
     }
 
@@ -233,6 +238,9 @@ class Qwoo_Appointments_Shop {
         $d = Qwoo_Appointments::clean_details( $s, $in );
         if ( is_wp_error( $d ) ) return self::fail( $d );
         Qwoo_Appointments::save_details( (int) $b['id'], $d );
+        // Phase 6b: no-show rule, the form asked at booking, birthday.
+        $gate = Qwoo_Appointments::before_book( Qwoo_Appointments::booking( (int) $b['id'] ), $s, $in );
+        if ( is_wp_error( $gate ) ) return self::gate( $gate );
         return self::no_cache( [ 'ok' => true, 'product_id' => (int) $s['product_id'] ] );
     }
 
@@ -250,6 +258,9 @@ class Qwoo_Appointments_Shop {
         // Honeypot: a field people never see.
         if ( trim( (string) ( $in['website'] ?? '' ) ) !== '' ) return self::no_cache( [ 'message' => self::l( 'Please try again.', 'אפשר לנסות שוב.' ) ], 400 );
         Qwoo_Appointments::save_details( (int) $b['id'], $d );
+        // Phase 6b: no-show rule, the form asked at booking, birthday.
+        $gate = Qwoo_Appointments::before_book( Qwoo_Appointments::booking( (int) $b['id'] ), $s, $in, $code !== '' );
+        if ( is_wp_error( $gate ) ) return self::gate( $gate );
         if ( $code !== '' ) {
             if ( self::limited( 'pass', 20, 600 ) ) return self::slow_down();
             $used = Qwoo_Appointments::pass_use( (int) $b['id'], $code );
@@ -261,6 +272,12 @@ class Qwoo_Appointments_Shop {
         }
         $b = Qwoo_Appointments::booking( (int) $b['id'] );
         return self::no_cache( self::shopper_view( $b ) + [ 'key' => Qwoo_Appointments::key( (int) $b['id'], (string) $b['email'] ) ] );
+    }
+
+    /** A before-booking refusal with its code (and the form to fill in). */
+    private static function gate( WP_Error $e ) {
+        $data = (array) $e->get_error_data();
+        return self::no_cache( Qwoo_Appointments::gate_body( $e ), (int) ( $data['status'] ?? 400 ) );
     }
 
     /** A booking as its shopper sees it. */
@@ -298,7 +315,7 @@ class Qwoo_Appointments_Shop {
             // Phase 6a: add-ons / extra services, and the package that paid for it.
             'parts'        => array_map( static fn( $x ) => [ 'name' => (string) $x['name'], 'minutes' => (int) $x['minutes'], 'price' => (float) $x['price'] ], Qwoo_Appointments::parts_of( $b ) ),
             'pass'         => (int) ( $b['pass_id'] ?? 0 ) && ( $pr = Qwoo_Appointments::pass_row( (int) $b['pass_id'] ) ) ? Qwoo_Appointments::pass_view( $pr, false ) : null,
-        ];
+        ] + Qwoo_Appointments::shopper_care( $b );
     }
 
     /** The store's own phone and email (Settings → contact details), for the booking page's contact line. */
@@ -329,6 +346,11 @@ class Qwoo_Appointments_Shop {
             } elseif ( $act === 'move' ) {
                 if ( ! $view['can_move'] ) return self::no_cache( [ 'message' => self::l( 'This booking can\'t be moved online. Please contact us.', 'אי אפשר להזיז את התור הזה באתר. אפשר ליצור איתנו קשר.' ) ], 403 );
                 $done = Qwoo_Appointments::move( (int) $b['id'], Qwoo_Appointments::parse_start( $in['start'] ?? '' ), 'shopper' );
+                if ( is_wp_error( $done ) ) return self::fail( $done );
+            } elseif ( in_array( $act, [ 'form', 'optout', 'optin' ], true ) ) {
+                // Phase 6b: the form before the visit; stopping the come-back messages.
+                if ( $act === 'form' && self::limited( 'form', 10, 600 ) ) return self::slow_down();
+                $done = Qwoo_Appointments::shopper_care_act( $b, $act, $in );
                 if ( is_wp_error( $done ) ) return self::fail( $done );
             } else {
                 return self::no_cache( [ 'message' => 'Unknown action.' ], 400 );

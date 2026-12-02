@@ -50,6 +50,11 @@ class Qwoo_Store_Emails {
             'booking_waitlist'          => [ 'name' => 'On the waitlist', 'when' => 'When someone joins the waitlist for a full time', 'group' => 'customer', 'kind' => 'booking' ],
             'booking_waitlist_offer'    => [ 'name' => 'A place opened up', 'when' => 'When a place frees up for someone on the waitlist', 'group' => 'customer', 'kind' => 'booking' ],
             'booking_package'           => [ 'name' => 'Your package', 'when' => 'When someone buys a package (or you sell one and choose to email it)', 'group' => 'customer', 'kind' => 'booking' ],
+            // Phase 6b: messages that bring customers back (Appointments → Settings → Bring customers back).
+            'booking_again'             => [ 'name' => 'Time to book again', 'when' => 'Some weeks after a visit (Appointments → Settings)', 'group' => 'customer', 'kind' => 'care' ],
+            'booking_birthday'          => [ 'name' => 'Birthday greeting', 'when' => 'On a customer\'s birthday (Appointments → Settings)', 'group' => 'customer', 'kind' => 'care' ],
+            'booking_winback'           => [ 'name' => 'We miss you', 'when' => 'When a customer hasn\'t visited for some months (Appointments → Settings)', 'group' => 'customer', 'kind' => 'care' ],
+            'booking_review'            => [ 'name' => 'Review request after a visit', 'when' => 'A few hours after a visit (Appointments → Settings)', 'group' => 'customer', 'kind' => 'care' ],
             'booking_declined'          => [ 'name' => 'Booking request declined', 'when' => 'When you decline a request, or don\'t answer in time', 'group' => 'customer', 'kind' => 'booking' ],
             'booking_new'               => [ 'name' => 'New booking', 'when' => 'When someone books or moves a time', 'group' => 'team', 'kind' => 'booking' ],
             'booking_request'           => [ 'name' => 'Booking request waiting for you', 'when' => 'When someone asks for a time you approve yourself', 'group' => 'team', 'kind' => 'booking' ],
@@ -267,6 +272,10 @@ class Qwoo_Store_Emails {
             ];
         } elseif ( $id === 'gift_card_bounced' ) {
             $rows[] = $button( self::l( 'Go to the store', 'לחנות' ), 'shop' );
+        } elseif ( $def['kind'] === 'care' ) {
+            // The owner's text (Appointments → Settings), filled in for the customer, and the link.
+            $rows[] = $text( '{care_text}' );
+            $rows[] = $button( '{care_button}', 'booking' );
         } elseif ( $def['kind'] === 'booking' ) {
             $ended  = in_array( $id, [ 'booking_cancelled', 'booking_declined' ], true );
             $extra  = in_array( $id, [ 'booking_waitlist', 'booking_waitlist_offer', 'booking_package' ], true );
@@ -329,6 +338,10 @@ class Qwoo_Store_Emails {
             case 'booking_waitlist':          return [ 'title' => self::l( 'You\'re on the waitlist, {first_name}', 'נרשמת לרשימת ההמתנה, {first_name}' ), 'text' => self::l( 'We\'ll let you know as soon as a place opens up for {service_name} on {booking_date}.', 'נודיע לך ברגע שיתפנה מקום ל{service_name} ב{booking_date}.' ) ];
             case 'booking_waitlist_offer':    return [ 'title' => self::l( 'A place opened up, {first_name}', 'התפנה מקום, {first_name}' ), 'text' => self::l( 'There\'s a free place for {service_name} on {booking_date}. Book it before it goes.', 'יש מקום פנוי ל{service_name} ב{booking_date}. כדאי לקבוע לפני שייתפס.' ) ];
             case 'booking_package':           return [ 'title' => self::l( 'Your package is ready, {first_name}', 'החבילה שלך מוכנה, {first_name}' ), 'text' => self::l( 'Here are your package details. Use the code when you book, and the session is already paid.', 'הנה פרטי החבילה שלך. משתמשים בקוד בזמן קביעת התור, והכניסה כבר משולמת.' ) ];
+            case 'booking_again':             return [ 'title' => self::l( 'Time for your next {service_name}?', 'הגיע הזמן ל{service_name} הבא?' ), 'text' => '' ];
+            case 'booking_birthday':          return [ 'title' => self::l( 'Happy birthday, {first_name}!', 'יום הולדת שמח, {first_name}!' ), 'text' => '' ];
+            case 'booking_winback':           return [ 'title' => self::l( 'We miss you, {first_name}', 'מתגעגעים אלייך, {first_name}' ), 'text' => '' ];
+            case 'booking_review':            return [ 'title' => self::l( 'How was your visit?', 'איך היה הביקור?' ), 'text' => '' ];
             case 'booking_declined':          return [ 'title' => self::l( 'We can\'t make that time', 'לא נוכל להגיע לזמן הזה' ), 'text' => self::l( 'Sorry, {first_name}: we couldn\'t confirm {service_name} on {booking_date} at {booking_time}. If you paid, the payment is on its way back. You\'re welcome to pick another time.', 'מצטערים, {first_name}: לא יכולנו לאשר {service_name} ב{booking_date} בשעה {booking_time}. אם שילמת, התשלום בדרך חזרה. אפשר לבחור זמן אחר.' ) ];
             case 'booking_request':           return [ 'title' => self::l( 'Waiting for you: {customer_name}', 'מחכה לאישורך: {customer_name}' ), 'text' => self::l( '{service_name} on {booking_date} at {booking_time}. The time is held until you approve or decline.', '{service_name} ב{booking_date} בשעה {booking_time}. הזמן שמור עד שתאשר/י או תדחה/י.' ) ];
             case 'booking_confirm_request':   return [ 'title' => self::l( 'Are you coming, {first_name}?', 'מגיעים, {first_name}?' ), 'text' => self::l( 'Your booking for {service_name} is on {booking_date} at {booking_time}. Please let us know if you\'re coming: it takes one tap.', 'התור שלך ל{service_name} ב{booking_date} בשעה {booking_time}. נשמח לדעת אם מגיעים: זה לוקח לחיצה אחת.' ) ];
@@ -451,6 +464,8 @@ class Qwoo_Store_Emails {
             '{booking_time}'    => (string) ( $args['booking_time'] ?? '' ),
             '{booking_place}'   => (string) ( $args['booking_place'] ?? '' ),
             '{customer_name}'   => (string) ( $args['customer_name'] ?? '' ),
+            '{care_text}'       => (string) ( $args['care_text'] ?? '' ),
+            '{care_button}'     => (string) ( $args['care_button'] ?? '' ),
         ];
         if ( ! $order && isset( $args['first_name'] ) ) $out['{first_name}'] = (string) $args['first_name'];
         if ( $order ) {
@@ -478,6 +493,8 @@ class Qwoo_Store_Emails {
             'note'         => (string) ( $args['customer_note'] ?? '' ),
             'review_links' => (array) ( $args['review_links'] ?? [] ),
             'booking'      => is_array( $args['booking'] ?? null ) ? $args['booking'] : null,
+            // Come-back messages: the customer can stop them (their booking page asks once more).
+            'footer'       => ! empty( $args['optout_url'] ) ? '<a href="' . esc_url( (string) $args['optout_url'] ) . '" style="color:#77748b;">' . esc_html( self::l( 'Don\'t want these messages? Stop them', 'לא רוצים לקבל הודעות כאלה? אפשר להפסיק' ) ) . '</a>' : '',
         ];
     }
 
@@ -807,6 +824,14 @@ class Qwoo_Store_Emails {
                     'google' => $home, 'outlook' => $home, 'manage' => $home,
                     'labels' => [ 'google' => 'Google', 'outlook' => 'Outlook', 'manage' => self::l( 'Move or cancel', 'הזזה או ביטול' ) ],
                 ],
+            ];
+        }
+        if ( $def['kind'] === 'care' && class_exists( 'Qwoo_Appointments' ) ) {
+            $k = substr( $id, 8 );
+            $args += [
+                'first_name' => 'Dana', 'service_name' => self::l( 'Cut & blow-dry', 'תספורת ופן' ), 'booking_url' => $home, 'optout_url' => $home,
+                'care_text' => trim( preg_replace( '/[\s:]*\{link\}[\s:]*/u', ' ', strtr( (string) ( Qwoo_Appointments::settings()['care']['texts'][ $k ] ?? '' ), [ '{first_name}' => 'Dana', '{service}' => self::l( 'Cut & blow-dry', 'תספורת ופן' ), '{store}' => html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ) ] ) ) ),
+                'care_button' => $k === 'review' ? self::l( 'Leave a review', 'לכתיבת ביקורת' ) : self::l( 'Book a time', 'לקביעת תור' ),
             ];
         }
         $ctx = self::context( $id, $order, null, $args );

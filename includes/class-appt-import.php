@@ -16,7 +16,9 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  *   legacy            { secret, max }: the old manage-link secret (Openly_Bk::check_key) and the newest id it covers
  *   packages, passes, waitlist  phase 6a: packages sold, the packages customers hold (their codes keep working;
  *                     a platform payment number becomes a note), people still waiting for a place
- * Answers { services, staff, bookings, slots, packages, passes, waitlist } counts.
+ *   forms, signed, people  phase 6b: the owner's forms, the signed copies (answers + signature), people
+ *                     (birthday, news consent, messages stopped, no-shows forgiven, what was sent once)
+ * Answers { services, staff, bookings, slots, packages, passes, waitlist, forms, signed, people } counts.
  */
 class Qwoo_Appt_Import {
 
@@ -25,11 +27,15 @@ class Qwoo_Appt_Import {
     const BOOKING_COLS = [ 'id', 'service_id', 'staff_id', 'sess', 'start_utc', 'end_utc', 'seats', 'status', 'hold_until', 'hold_token', 'ip_hash',
         'customer_id', 'name', 'email', 'phone', 'answers', 'place', 'price', 'due_now', 'currency', 'order_id', 'lang', 'tz', 'moves', 'reminded',
         'source', 'video', 'cal_event', 'cal_state', 'cal_tries', 'cal_flag', 'cal_note', 'confirm_state', 'confirm_at', 'note', 'log', 'created', 'updated',
-        'parts', 'series', 'pass_id' ];
+        'parts', 'series', 'pass_id', 'care' ];
     // Phase 6a: packages, the packages customers hold, the waitlist.
     const PACKAGE_COLS  = [ 'id', 'status', 'sort', 'data', 'created', 'updated' ];
     const PASS_COLS     = [ 'id', 'package_id', 'code', 'name', 'email', 'phone', 'customer_id', 'total', 'used', 'expires_utc', 'status', 'price', 'currency', 'source', 'pay_ref', 'note', 'log', 'created', 'updated' ];
     const WAITLIST_COLS = [ 'id', 'service_id', 'staff_id', 'day', 'start_utc', 'seats', 'parts', 'name', 'email', 'phone', 'lang', 'status', 'booking_id', 'offered_at', 'created', 'updated' ];
+    // Phase 6b: forms, signed copies, people.
+    const FORM_COLS    = [ 'id', 'status', 'sort', 'data', 'created', 'updated' ];
+    const SIGNED_COLS  = [ 'id', 'form_id', 'booking_id', 'form_name', 'name', 'email', 'phone', 'answers', 'signature', 'lang', 'ip_hash', 'status', 'expires_utc', 'created' ];
+    const PEOPLE_COLS  = [ 'id', 'email', 'phone', 'name', 'birthday', 'care_ok', 'optout', 'noshow_base', 'sent', 'created', 'updated' ];
     const STATUSES     = [ 'confirmed', 'pending', 'requested', 'cancelled', 'noshow', 'done', 'blocked', 'declined' ];
     const MAX_ROWS     = 500;
 
@@ -39,7 +45,7 @@ class Qwoo_Appt_Import {
             return new WP_Error( 'qwoo_appt_import', 'Appointments aren\'t installed on this store.', [ 'status' => 409 ] );
         }
         Qwoo_Appointments::maybe_install();
-        $out = [ 'services' => 0, 'staff' => 0, 'bookings' => 0, 'slots' => 0, 'packages' => 0, 'passes' => 0, 'waitlist' => 0 ];
+        $out = [ 'services' => 0, 'staff' => 0, 'bookings' => 0, 'slots' => 0, 'packages' => 0, 'passes' => 0, 'waitlist' => 0, 'forms' => 0, 'signed' => 0, 'people' => 0 ];
 
         if ( is_array( $p['legacy'] ?? null ) && preg_match( '/^[a-f0-9]{64}$/', (string) ( $p['legacy']['secret'] ?? '' ) ) ) {
             $old = get_option( 'qwoo_appt_legacy_secret', [] );
@@ -48,7 +54,7 @@ class Qwoo_Appt_Import {
         }
 
         if ( is_array( $p['settings'] ?? null ) ) {
-            $in   = array_intersect_key( $p['settings'], array_flip( [ 'enabled', 'hours', 'dates', 'rules', 'reminders', 'confirm_text', 'terms', 'quick', 'channels', 'sms_texts', 'waitlist' ] ) );
+            $in   = array_intersect_key( $p['settings'], array_flip( [ 'enabled', 'hours', 'dates', 'rules', 'reminders', 'confirm_text', 'terms', 'quick', 'channels', 'sms_texts', 'waitlist', 'care', 'noshow' ] ) );
             $done = Qwoo_Appointments::save_settings( $in );
             if ( is_wp_error( $done ) ) {
                 unset( $in['enabled'] );
@@ -91,6 +97,15 @@ class Qwoo_Appt_Import {
             $row = self::clean( $row, self::WAITLIST_COLS );
             if ( ! $row || (int) $row['id'] <= 0 || ! in_array( (string) ( $row['status'] ?? '' ), [ 'waiting', 'offered' ], true ) ) continue;
             if ( $wpdb->replace( $port->table( 'waitlist' ), $row ) !== false ) $out['waitlist']++;
+        }
+
+        // Phase 6b: forms, the signed copies (ids kept: bookings point at them), people.
+        foreach ( [ 'forms' => self::FORM_COLS, 'signed' => self::SIGNED_COLS, 'people' => self::PEOPLE_COLS ] as $kind => $cols ) {
+            foreach ( array_slice( (array) ( $p[ $kind ] ?? [] ), 0, 5000 ) as $row ) {
+                $row = self::clean( $row, $cols );
+                if ( ! $row || (int) $row['id'] <= 0 ) continue;
+                if ( $wpdb->replace( $port->table( $kind ), $row ) !== false ) $out[ $kind ]++;
+            }
         }
 
         $ids = [];

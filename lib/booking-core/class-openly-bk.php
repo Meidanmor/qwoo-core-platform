@@ -2,6 +2,7 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 if ( ! trait_exists( 'Openly_Bk_More', false ) ) require_once __DIR__ . '/trait-openly-bk-more.php';
+if ( ! trait_exists( 'Openly_Bk_Care', false ) ) require_once __DIR__ . '/trait-openly-bk-care.php';
 
 /**
  * Openly booking core: the appointments engine shared by stores (Qwoo_Appointments, a thin
@@ -48,8 +49,10 @@ class Openly_Bk {
 
     // Phase 6a: waitlist, series, packages, add-ons / visits (trait-openly-bk-more.php).
     use Openly_Bk_More;
+    // Phase 6b: forms, come-back messages, no-shows, Book links (trait-openly-bk-care.php).
+    use Openly_Bk_Care;
 
-    const VERSION     = '1.1.0';
+    const VERSION     = '1.2.0';
     const BUSY_TTL    = 120;
     const UNIT        = 300; // 5 minutes
     const PAY         = [ 'free', 'full', 'deposit', 'there' ];
@@ -105,7 +108,8 @@ class Openly_Bk {
         $sql = strtr( $sql, [
             '{services}' => $p->table( 'services' ), '{bookings}' => $p->table( 'bookings' ),
             '{staff}' => $p->table( 'staff' ), '{slots}' => $p->table( 'slots' ),
-            '{waitlist}' => $p->table( 'waitlist' ), '{packages}' => $p->table( 'packages' ), '{passes}' => $p->table( 'passes' ), '{T}' => '(' . $p->t() . ')',
+            '{waitlist}' => $p->table( 'waitlist' ), '{packages}' => $p->table( 'packages' ), '{passes}' => $p->table( 'passes' ),
+            '{forms}' => $p->table( 'forms' ), '{signed}' => $p->table( 'signed' ), '{people}' => $p->table( 'people' ), '{T}' => '(' . $p->t() . ')',
         ] );
         return $args ? $wpdb->prepare( $sql, ...$args ) : $sql;
     }
@@ -239,6 +243,9 @@ class Openly_Bk {
             'feed'         => self::feed_key( $s ),
             // Phase 6a: the waitlist for full times and days.
             'waitlist'     => self::clean_waitlist( $s['waitlist'] ?? [] ),
+            // Phase 6b: messages that bring customers back, and no-show protection.
+            'care'         => self::clean_care( $s['care'] ?? [] ),
+            'noshow'       => self::clean_noshow( $s['noshow'] ?? [] ),
         ];
     }
 
@@ -457,6 +464,13 @@ class Openly_Bk {
             $new['sms_texts'] = array_filter( $texts, static fn( $t, $id ) => $t !== self::default_sms( $id ), ARRAY_FILTER_USE_BOTH );
         }
         if ( is_array( $in['waitlist'] ?? null ) ) $new['waitlist'] = self::clean_waitlist( $in['waitlist'] );
+        if ( is_array( $in['care'] ?? null ) ) {
+            // Texts left as the ready-made ones aren't saved, so a language change still reads well.
+            $care = self::clean_care( $in['care'] );
+            foreach ( self::CARE as $k ) if ( $care['texts'][ $k ] === self::care_text( $k ) ) unset( $care['texts'][ $k ] );
+            $new['care'] = $care;
+        }
+        if ( is_array( $in['noshow'] ?? null ) ) $new['noshow'] = self::clean_noshow( $in['noshow'] );
         if ( ! empty( $in['new_feed'] ) ) $new['ics_key'] = bin2hex( random_bytes( 24 ) );
         self::port()->set( 'settings', $new );
         self::port()->settings_saved();
@@ -558,7 +572,17 @@ class Openly_Bk {
             // Phase 6a: add-ons (+ minutes, + price), and "can be added to another service's visit" (back to back).
             'addons'        => $cap > 1 ? [] : self::clean_addons( $g( 'addons', [] ) ),
             'together'      => $cap > 1 ? false : ( ! array_key_exists( 'together', $in ) ? (bool) ( $old['together'] ?? false ) : ! empty( $in['together'] ) ),
+            // Phase 6b: its form (asked at booking, or sent before the visit), "time to book again" after N weeks
+            // (-1 = the business's default, 0 = never) and a note for the customer in the confirmation and reminder.
+            'form'          => self::clean_service_form( $g( 'form', [] ) ),
+            'again_weeks'   => max( -1, min( 52, (int) $g( 'again_weeks', -1 ) ) ),
+            'customer_note' => mb_substr( sanitize_textarea_field( (string) $g( 'customer_note', '' ) ), 0, 500 ),
         ];
+    }
+
+    private static function clean_service_form( $f ): array {
+        $f = is_array( $f ) ? $f : [];
+        return [ 'id' => absint( $f['id'] ?? 0 ), 'when' => ( $f['when'] ?? '' ) === 'before' ? 'before' : 'booking' ];
     }
 
     private static function row_service( $row ): ?array {
@@ -1881,6 +1905,7 @@ class Openly_Bk {
         $series = self::series_row( $b );
         if ( $series ) $rows[] = $series;
         if ( self::$card_extra ) $rows[] = self::$card_extra;
+        foreach ( self::care_rows( $b ) as $r ) $rows[] = $r;
         if ( (int) ( $b['pass_id'] ?? 0 ) && ( $pass = self::pass_row( (int) $b['pass_id'] ) ) ) {
             $pv     = self::pass_view( $pass, false );
             $rows[] = [ 'kind' => 'pass', 'k' => self::l( 'Paid with', 'שולם עם' ), 'v' => $pv['package'] . ' · ' . sprintf( self::l( '%d sessions left', 'נשארו %d כניסות' ), $pv['left'] ) ];
@@ -2054,6 +2079,7 @@ class Openly_Bk {
         self::cal_retry( $until );
         self::confirm_tick( $until );
         self::more_tick( $until );
+        self::care_tick( $until );
         $s    = self::settings()['reminders'];
         $jobs = [];
         if ( $s['day'] ) $jobs[] = [ 1, 24 * 60 ];
@@ -2095,6 +2121,8 @@ class Openly_Bk {
         if ( $hold ) $cands[] = self::ts( $hold );
         $more = self::more_due();
         if ( $more ) $cands[] = $more;
+        $care = self::care_due();
+        if ( $care ) $cands[] = $care;
         if ( ! $cands ) return $due;
         $unix = min( $cands );
         return $due && $due < $unix ? $due : $unix;
@@ -2126,6 +2154,9 @@ class Openly_Bk {
             'parts' => self::parts_of( $b ), 'series' => (string) ( $b['series'] ?? '' ), 'pass_id' => (int) ( $b['pass_id'] ?? 0 ),
             'pass' => (int) ( $b['pass_id'] ?? 0 ) && ( $pr = self::pass_row( (int) $b['pass_id'] ) ) ? self::pass_view( $pr, false ) : null,
             'source_waitlist' => ( $b['source'] ?? '' ) === 'waitlist',
+            // Phase 6b: missed bookings of this customer, the service's form and whether it's signed.
+            'noshows' => $b['status'] !== 'blocked' ? self::noshow_count( (string) $b['email'], (string) $b['phone'] ) : 0,
+            'form' => ( $fs = self::form_state( $b ) ) ? [ 'name' => $fs['form']['name'], 'when' => $fs['when'], 'signed_id' => $fs['signed'] ? (int) $fs['signed']['id'] : 0 ] : null,
             'log' => is_array( $log ) ? array_map( static fn( $e ) => [ 'at' => gmdate( 'c', (int) $e['t'] ), 'type' => (string) $e['type'], 'note' => (string) $e['note'] ], $log ) : [],
         ];
     }
@@ -2159,6 +2190,9 @@ class Openly_Bk {
             // Phase 6a: people waiting for a place, packages on sale.
             'waiting'   => $only ? 0 : (int) self::val( "SELECT COUNT(*) FROM {waitlist} WHERE status = 'waiting' AND {T}" ),
             'packages_on' => $only ? 0 : (int) self::val( "SELECT COUNT(*) FROM {packages} WHERE status = 'active' AND {T}" ),
+            // Phase 6b: forms a service can ask for, and the booking links.
+            'forms'     => $only ? [] : array_map( static fn( $f ) => [ 'id' => $f['id'], 'name' => $f['name'], 'status' => $f['status'] ], self::forms() ),
+            'links'     => $only ? null : self::book_links(),
             'tz'        => self::port()->profile( 'tz_name' ),
             'tz_unset'  => (bool) self::port()->profile( 'tz_unset' ),
             'currency'  => self::port()->profile( 'currency' ),
@@ -2333,7 +2367,7 @@ class Openly_Bk {
         $only = absint( $p['_staff'] ?? 0 );
         if ( $only ) {
             if ( ! self::staff_one( $only ) ) return new WP_Error( 'access', 'Your place on the team was removed. Ask the store owner.' );
-            if ( ! in_array( $op, [ 'appt_state', 'appt_list', 'appt_get', 'appt_times', 'appt_create', 'appt_update', 'appt_staff_save', 'appt_insights', 'appt_series', 'appt_repeat_check' ], true ) ) {
+            if ( ! in_array( $op, [ 'appt_state', 'appt_list', 'appt_get', 'appt_times', 'appt_create', 'appt_update', 'appt_staff_save', 'appt_insights', 'appt_series', 'appt_repeat_check', 'appt_signed', 'appt_signed_get', 'appt_person' ], true ) ) {
                 return new WP_Error( 'access', 'Only the store owner can change this.' );
             }
             $p['staff']    = $only;
@@ -2405,6 +2439,9 @@ class Openly_Bk {
             case 'appt_pass_update':
                 return self::pass_update( $p );
         }
+        // Phase 6b: forms, people, links.
+        $care = self::care_dashboard( $op, $p );
+        if ( $care !== null ) return $care;
         return new WP_Error( 'op', 'Unknown action.' );
     }
 
@@ -2469,6 +2506,7 @@ class Openly_Bk {
     /** A deleted customer account: their bookings keep their times, without who they were. */
     public static function forget_customer( int $customer_id, string $email = '' ) {
         if ( $email !== '' ) {
+            self::care_erase( $email );
             self::run( "UPDATE {waitlist} SET name = '', email = '', phone = '', status = 'removed' WHERE email = %s AND {T}", strtolower( $email ) );
             return self::run( "UPDATE {bookings} SET name = '', email = '', phone = '', answers = NULL, customer_id = 0 WHERE {T} AND (customer_id = %d OR email = %s)", $customer_id, $email );
         }
@@ -2477,6 +2515,7 @@ class Openly_Bk {
 
     /** The same for an email address (a privacy request); how many rows changed. */
     public static function erase_by_email( string $email ) {
+        self::care_erase( $email );
         self::run( "UPDATE {waitlist} SET name = '', email = '', phone = '', status = 'removed' WHERE email = %s AND {T}", strtolower( $email ) );
         self::run( "UPDATE {passes} SET name = '', email = '', phone = '' WHERE email = %s AND {T}", strtolower( $email ) );
         return self::run( "UPDATE {bookings} SET name = '', email = '', phone = '', answers = NULL, customer_id = 0 WHERE email = %s AND {T}", $email );

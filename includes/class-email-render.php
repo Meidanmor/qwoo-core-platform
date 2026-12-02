@@ -602,7 +602,7 @@ class Qwoo_Email_Render {
         $rows  = '';
         foreach ( (array) ( $bk['rows'] ?? [] ) as $r ) {
             $value = ! empty( $r['link'] )
-                ? '<a href="' . esc_url( $link( (string) $r['v'] ) ) . '" style="color:' . esc_attr( $env['s']['link'] ) . ';word-break:break-all;">' . esc_html( (string) $r['v'] ) . '</a>'
+                ? '<a href="' . esc_url( $link( (string) ( $r['href'] ?? $r['v'] ) ) ) . '" style="color:' . esc_attr( $env['s']['link'] ) . ';word-break:break-all;">' . esc_html( (string) $r['v'] ) . '</a>'
                 : esc_html( (string) $r['v'] );
             $rows .= '<tr><td style="padding:5px 0;font-family:' . $font . ';font-size:13px;color:' . esc_attr( $d['label'] ) . ';vertical-align:top;width:34%;text-align:' . $env['start'] . ';">' . esc_html( (string) $r['k'] ) . '</td>'
                 . '<td style="padding:5px 0;font-family:' . $font . ';font-size:' . (int) $d['size'] . 'px;font-weight:600;color:' . esc_attr( $env['s']['color'] ) . ';text-align:' . $env['start'] . ';">' . $value . '</td></tr>';
