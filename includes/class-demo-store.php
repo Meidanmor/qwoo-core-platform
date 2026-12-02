@@ -22,6 +22,14 @@ class Qwoo_Demo_Store {
         add_action( 'woocommerce_store_api_checkout_update_order_from_request', [ __CLASS__, 'stop_checkout' ], 1, 0 );
         // The classic checkout (not used by the storefront, but never a way around it).
         add_action( 'woocommerce_checkout_process', [ __CLASS__, 'stop_classic' ], 1 );
+        // The storefront reads "demo" from the site pointer: rewrite it when the platform turns it on or off.
+        foreach ( [ 'add_option_', 'update_option_', 'delete_option_' ] as $hook ) {
+            add_action( $hook . self::OPTION, [ __CLASS__, 'pointer' ] );
+        }
+    }
+
+    public static function pointer() {
+        if ( class_exists( 'Qwoo_Site_Content' ) ) Qwoo_Site_Content::write_pointer();
     }
 
     public static function on() {
@@ -44,10 +52,16 @@ class Qwoo_Demo_Store {
         return $url !== '' ? $msg . ': ' . $url : $msg;
     }
 
+    /** For qwoo/v1/site and current.json: the storefront knows it's a demo before the shopper presses Place order. */
+    public static function site_fields() {
+        return self::on() ? [ 'demo' => [ 'build_url' => self::build_url() ] ] : [];
+    }
+
     public static function stop_rest( $response, $handler, $request ) {
         if ( ! is_wp_error( $response ) && $request instanceof WP_REST_Request && $request->get_method() === 'POST'
             && preg_match( '#^/wc/store(/v\d+)?/checkout/?$#', (string) $request->get_route() ) && self::on() ) {
-            return new WP_Error( 'qwoo_demo_store', self::message(), [ 'status' => 400 ] );
+            // build_url: the storefront shows its own "This is a demo store · Build yours" card with this link.
+            return new WP_Error( 'qwoo_demo_store', self::message(), [ 'status' => 400, 'build_url' => self::build_url() ] );
         }
         return $response;
     }
