@@ -53,7 +53,7 @@ class Qwoo_Appointments_Shop {
     private static function l( string $en, string $he ): string { return Qwoo_Appointments::l( $en, $he ); }
 
     private static function limited( string $action, int $max, int $seconds ): bool {
-        return function_exists( 'qwoo_rate_limit_check' ) && is_wp_error( qwoo_rate_limit_check( 'appt_' . $action, $max, $seconds ) );
+        return Qwoo_Appointments::port()->limit( $action, $max, $seconds );
     }
 
     private static function slow_down(): WP_REST_Response {
@@ -234,9 +234,7 @@ class Qwoo_Appointments_Shop {
 
     /** The store's own phone and email (Settings → contact details), for the booking page's contact line. */
     private static function store_contact(): array {
-        $own   = (array) get_option( 'qwoo_store_contact', [] );
-        $email = (string) ( $own['email'] ?? '' );
-        return [ 'phone' => mb_substr( (string) ( $own['phone'] ?? '' ), 0, 40 ), 'email' => is_email( $email ) ? $email : '' ];
+        return (array) Qwoo_Appointments::port()->profile( 'contact' );
     }
 
     public static function rest_manage( WP_REST_Request $r ) {
@@ -296,15 +294,11 @@ class Qwoo_Appointments_Shop {
     }
 
     public static function rest_mine( WP_REST_Request $r ) {
-        global $wpdb;
         $user = wp_get_current_user();
         if ( ! $user->ID ) return self::no_cache( [ 'bookings' => [] ] );
         // Only bookings made while signed in to this account (or tied to it by its order):
         // a guest can type any email, so an email match proves nothing.
-        $rows = (array) $wpdb->get_results( $wpdb->prepare(
-            'SELECT * FROM ' . Qwoo_Appointments::bookings_table() . " WHERE customer_id = %d AND status IN ('confirmed','pending','requested','done','noshow','cancelled') ORDER BY start_utc DESC LIMIT 100",
-            (int) $user->ID
-        ), ARRAY_A );
+        $rows = Qwoo_Appointments::customer_bookings( (int) $user->ID, 100 );
         $out = [];
         foreach ( $rows as $b ) {
             $v = self::shopper_view( $b );
@@ -435,7 +429,6 @@ class Qwoo_Appointments_Shop {
     /** Placing the order: the times are still held (or free again), and stay held while it's paid. */
     public static function on_placed( $order ) {
         if ( ! $order instanceof WC_Order ) return;
-        global $wpdb;
         foreach ( self::bookings_of( $order ) as $id ) {
             $b = Qwoo_Appointments::booking( $id );
             if ( ! $b ) continue;
@@ -445,10 +438,7 @@ class Qwoo_Appointments_Shop {
                 throw new RouteException( 'qwoo_booking_expired', esc_html( self::l( 'We couldn\'t keep the time you chose any longer. Remove it from your cart and choose it again.', 'לא יכולנו לשמור יותר את הזמן שבחרת. אפשר להסיר אותו מהעגלה ולבחור אותו שוב.' ) ), 409 );
             }
             if ( $b['status'] !== 'confirmed' ) {
-                $wpdb->update( Qwoo_Appointments::bookings_table(), [
-                    'status' => 'pending', 'order_id' => $order->get_id(), 'hold_until' => gmdate( 'Y-m-d H:i:s', time() + Qwoo_Appointments::ORDER_MIN * 60 ),
-                    'customer_id' => (int) $order->get_customer_id() ?: (int) $b['customer_id'], 'updated' => gmdate( 'Y-m-d H:i:s' ),
-                ], [ 'id' => $id ] );
+                Qwoo_Appointments::mark_pending( $id, $order->get_id(), (int) $order->get_customer_id() ?: (int) $b['customer_id'], Qwoo_Appointments::ORDER_MIN );
             }
         }
     }
@@ -456,7 +446,6 @@ class Qwoo_Appointments_Shop {
     public static function on_status( $order_id, $from, $to, $order ) {
         if ( ! $order instanceof WC_Order ) $order = wc_get_order( $order_id );
         if ( ! $order ) return;
-        global $wpdb;
         foreach ( self::bookings_of( $order ) as $id ) {
             $b = Qwoo_Appointments::booking( $id );
             if ( ! $b ) continue;
@@ -466,7 +455,7 @@ class Qwoo_Appointments_Shop {
                 }
             } elseif ( $to === 'on-hold' && $b['status'] === 'pending' ) {
                 // Waiting for a bank transfer: the time stays kept until the owner decides.
-                $wpdb->update( Qwoo_Appointments::bookings_table(), [ 'hold_until' => null ], [ 'id' => $id ] );
+                Qwoo_Appointments::keep_hold( $id );
             } elseif ( in_array( $to, [ 'cancelled', 'failed', 'refunded' ], true ) ) {
                 Qwoo_Appointments::cancel( $id, 'order', $b['status'] === 'confirmed' );
             }
