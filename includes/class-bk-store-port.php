@@ -169,6 +169,10 @@ class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
                 $platform = get_option( 'qwoo_platform_connection', [] );
                 return is_array( $platform ) ? rtrim( (string) ( $platform['platform_url'] ?? '' ), '/' ) : '';
             case 'feed_base':   return $this->profile( 'front' ) . '/wp-json/qwoo/v1/appointments/feed';
+            // Moved from Openly Bookings: the old manage-link secret and the newest booking it covers (Qwoo_Appt_Import).
+            case 'legacy_manage':
+                $legacy = get_option( 'qwoo_appt_legacy_secret', [] );
+                return is_array( $legacy ) ? $legacy : [];
         }
         return null;
     }

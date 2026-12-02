@@ -453,6 +453,8 @@ trait Qwoo_Platform_Package {
             $in  = array_intersect_key( $p, array_flip( [ 'name', 'email', 'bio', 'color', 'hours', 'dates', 'calendar', 'notify', 'status' ] ) );
             $in['photo'] = ! empty( $p['photo'] ) ? self::mig_image( $p['photo'] ) : 0;
             $id = (int) ( $team[ $old ] ?? 0 );
+            // The same person under the same id (an upgrade from Openly Bookings brought the team with its ids first).
+            if ( ( ! $id || ! isset( $have[ $id ] ) ) && isset( $have[ $old ] ) && $same( $have[ $old ]['name'], $in['name'] ?? '' ) ) $id = $old;
             if ( ! $id || ! isset( $have[ $id ] ) ) {
                 $id = 0;
                 foreach ( $have as $h ) {
@@ -480,6 +482,8 @@ trait Qwoo_Platform_Package {
             $in['staff']           = array_values( array_filter( array_map( static fn( $o ) => (int) ( $team[ (int) $o ] ?? 0 ), (array) ( $svc['staff'] ?? [] ) ) ) );
             $in['shop_categories'] = array_values( array_filter( array_map( static fn( $o ) => self::mig_term( 'product_cat', (int) $o ), (array) ( $svc['shop_categories'] ?? [] ) ) ) );
             $id = (int) ( $svcs[ $old ] ?? 0 );
+            // The same service under the same id (an upgrade from Openly Bookings brought the services with their ids first).
+            if ( ( ! $id || ! isset( $current[ $id ] ) ) && isset( $current[ $old ] ) && $same( $current[ $old ]['name'], $in['name'] ?? '' ) ) $id = $old;
             if ( ! $id || ! isset( $current[ $id ] ) ) {
                 $id = 0;
                 foreach ( $current as $h ) {

@@ -224,7 +224,15 @@ class Qwoo_Platform_Dashboard {
         'package_import_cancel'  => 'action_package_import_cancel',
         'package_import_revert'  => 'action_package_import_revert',
         'package_import_discard' => 'action_package_import_discard',
+        // Upgrade from Openly Bookings (the platform's import_bookings / switch steps): bookings with their ids.
+        'appt_import'            => 'action_appt_import',
     ];
+
+    /** { services, staff, bookings, slots, legacy, settings }: see Qwoo_Appt_Import. */
+    private static function action_appt_import( array $params ) {
+        require_once QWOO_PATH . 'includes/class-appt-import.php';
+        return Qwoo_Appt_Import::run( $params );
+    }
 
     const MAX_VIDEO_BYTES = 20971520; // 20 MB
     const MAX_FILE_BYTES  = 20971520; // 20 MB: documents, archives, audio (GIFs: MAX_IMAGE_BYTES)

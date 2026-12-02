@@ -1672,7 +1672,13 @@ class Openly_Bk {
     }
 
     public static function check_key( array $b, string $k ): bool {
-        return $b['email'] !== '' && preg_match( '/^[a-f0-9]{40}$/', $k ) && hash_equals( self::key( (int) $b['id'], (string) $b['email'] ), $k );
+        if ( $b['email'] === '' || ! preg_match( '/^[a-f0-9]{40}$/', $k ) ) return false;
+        if ( hash_equals( self::key( (int) $b['id'], (string) $b['email'] ), $k ) ) return true;
+        // A business that moved here from Openly Bookings (the platform's appt_import): links sent before the move were
+        // made with its old secret, for the bookings it brought (ids up to legacy_max).
+        $legacy = self::port()->profile( 'legacy_manage' );
+        if ( ! is_array( $legacy ) || (string) ( $legacy['secret'] ?? '' ) === '' || (int) $b['id'] > (int) ( $legacy['max'] ?? 0 ) ) return false;
+        return hash_equals( substr( hash_hmac( 'sha256', (int) $b['id'] . '|' . strtolower( (string) $b['email'] ), (string) $legacy['secret'] ), 0, 40 ), $k );
     }
 
     public static function manage_url( array $b ): string {
