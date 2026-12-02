@@ -232,6 +232,12 @@ trait Qwoo_Platform_Customers {
             }
             require_once ABSPATH . 'wp-admin/includes/user.php';
             wp_delete_user( $customer['user'] );
+            // A multisite network (the shared demos backend): accounts are network-wide and wp_delete_user() only takes
+            // them off this sub-site. Gone for good when no other sub-site has them (never a network admin).
+            if ( is_multisite() && ! is_super_admin( $customer['user'] ) && ! get_blogs_of_user( $customer['user'] ) ) {
+                require_once ABSPATH . 'wp-admin/includes/ms.php';
+                wpmu_delete_user( $customer['user'] );
+            }
         }
         self::set_guest_note( $customer['email'], '' );
         return count( $orders );

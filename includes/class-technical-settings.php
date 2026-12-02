@@ -140,12 +140,17 @@ class Qwoo_Technical_Settings {
             return;
         }
         $from = untrailingslashit( (string) ( wp_get_upload_dir()['baseurl'] ?? '' ) );
-        if ( $from === '' || wp_parse_url( $from, PHP_URL_PATH ) !== '/wp-content/uploads' ) {
+        // A single site: /wp-content/uploads. A sub-site of a multisite network (the shared demos backend, 2026-12-02):
+        // /<site>/wp-content/uploads/sites/<id>, served by the storefront as /wp-content/uploads/sites/<id> (the network's
+        // .htaccess finds the file behind /<site>/ too, so the storefront's uploads route works unchanged).
+        $path = (string) wp_parse_url( $from, PHP_URL_PATH );
+        $sub  = is_multisite() && preg_match( '#^(?:/[_0-9a-zA-Z-]+)?/wp-content/uploads(/sites/\d+)$#', $path, $m ) ? $m[1] : '';
+        if ( $from === '' || ( $path !== '/wp-content/uploads' && $sub === '' ) ) {
             return;
         }
         do_action( 'qwoo_uploads_via_frontend' );
         self::$uploads_backend_base = $from;
-        $to   = $front . '/wp-content/uploads';
+        $to   = $front . '/wp-content/uploads' . $sub;
         $both = [ set_url_scheme( $from, 'https' ), set_url_scheme( $from, 'http' ) ];
 
         add_filter( 'upload_dir', static function ( $dir ) use ( $both, $to ) {
@@ -168,6 +173,15 @@ class Qwoo_Technical_Settings {
 
     public static function uploads_backend_base() {
         return self::$uploads_backend_base;
+    }
+
+    /**
+     * The uploads folder's address on the storefront: <front>/wp-content/uploads, plus /sites/<id> on a sub-site of a
+     * multisite network (the shared demos backend, 2026-12-02). Use it instead of writing "/wp-content/uploads" after
+     * the storefront's address.
+     */
+    public static function front_uploads( $front ) {
+        return rtrim( (string) $front, '/' ) . '/wp-content/uploads' . ( is_multisite() && ! is_main_site() ? '/sites/' . get_current_blog_id() : '' );
     }
 
     private static function swap_upload_urls( $value, array $from, $to ) {

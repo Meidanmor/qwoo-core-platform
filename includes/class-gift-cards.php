@@ -1008,7 +1008,7 @@ class Qwoo_Gift_Cards {
         $front = self::front();
         $base  = (string) ( wp_get_upload_dir()['baseurl'] ?? '' );
         if ( $front !== '' && $base !== '' && strpos( $url, $base ) === 0 ) {
-            return $front . '/wp-content/uploads' . substr( $url, strlen( $base ) );
+            return Qwoo_Technical_Settings::front_uploads( $front ) . substr( $url, strlen( $base ) );
         }
         return $url;
     }

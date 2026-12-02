@@ -702,7 +702,10 @@ class Qwoo_Store_Package {
         $tries = [ $url, preg_replace( $size, '', $url ) ];
         $at    = strpos( $url, '/wp-content/uploads/' );
         if ( $at !== false ) {
-            $own     = rtrim( wp_upload_dir( null, false )['baseurl'], '/' ) . '/' . substr( $url, $at + strlen( '/wp-content/uploads/' ) );
+            // A sub-site's photo address has /sites/<id>/ after the uploads folder (multisite, 2026-12-02): the file's
+            // own place in this store's uploads is what comes after it.
+            $rel     = preg_replace( '#^sites/\d+/#', '', substr( $url, $at + strlen( '/wp-content/uploads/' ) ) );
+            $own     = rtrim( wp_upload_dir( null, false )['baseurl'], '/' ) . '/' . $rel;
             $tries[] = $own;
             $tries[] = preg_replace( $size, '', $own );
         }

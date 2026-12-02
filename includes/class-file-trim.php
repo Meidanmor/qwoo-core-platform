@@ -34,6 +34,11 @@ class Qwoo_File_Trim {
 	}
 
 	public static function maybe_cleanup() {
+		// A multisite network (the shared demos backend): themes and plugins are shared by every sub-site, so only the
+		// main site may clean them up.
+		if ( is_multisite() && ! is_main_site() ) {
+			return;
+		}
 		if ( (int) get_option( 'qwoo_file_trim', 0 ) >= self::CLEANUP_VERSION ) {
 			return;
 		}

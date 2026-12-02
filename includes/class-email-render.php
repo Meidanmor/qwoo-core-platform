@@ -364,7 +364,7 @@ class Qwoo_Email_Render {
             untrailingslashit( content_url( 'uploads' ) ),
             class_exists( 'Qwoo_Technical_Settings' ) ? untrailingslashit( (string) Qwoo_Technical_Settings::uploads_backend_base() ) : '',
         ] ) );
-        $to = $front . '/wp-content/uploads';
+        $to = Qwoo_Technical_Settings::front_uploads( $front );
         foreach ( $from as $base ) {
             if ( $base !== $to ) $html = str_replace( $base . '/', $to . '/', $html );
         }

@@ -970,7 +970,7 @@ class Qwoo_Push_Engine {
         $front = class_exists( 'Qwoo_Technical_Settings' ) ? Qwoo_Technical_Settings::get_primary_frontend_domain() : '';
         $uploads = wp_get_upload_dir();
         if ( $url !== '' && $front && strpos( $url, $uploads['baseurl'] ) === 0 ) {
-            $url = $front . '/wp-content/uploads' . substr( $url, strlen( $uploads['baseurl'] ) );
+            $url = Qwoo_Technical_Settings::front_uploads( $front ) . substr( $url, strlen( $uploads['baseurl'] ) );
         }
         return $url;
     }
