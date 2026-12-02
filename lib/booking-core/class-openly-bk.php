@@ -52,7 +52,7 @@ class Openly_Bk {
     // Phase 6b: forms, come-back messages, no-shows, Book links (trait-openly-bk-care.php).
     use Openly_Bk_Care;
 
-    const VERSION     = '1.2.1';
+    const VERSION     = '1.3.0';
     const BUSY_TTL    = 120;
     const UNIT        = 300; // 5 minutes
     const PAY         = [ 'free', 'full', 'deposit', 'there' ];

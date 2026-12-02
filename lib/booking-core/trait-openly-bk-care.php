@@ -723,6 +723,21 @@ trait Openly_Bk_Care {
     }
 
     /** One come-back message (email and / or SMS by its channel). → sent by any channel. */
+    /**
+     * One come-back message now, from the owner's click (Openly Bookings Home, 1.3.0): $k again | winback, $b one of the
+     * customer's bookings (name, email, phone, service), $text the owner's text ({first_name} {service} {store} {link}).
+     * The same channels and allowances as the automatic ones; a customer who stopped these messages gets nothing.
+     */
+    public static function care_send_now( string $k, array $b, string $text ): bool {
+        if ( ! in_array( $k, [ 'again', 'winback' ], true ) ) return false;
+        $p = self::person( (string) $b['email'], (string) $b['phone'] );
+        if ( ! empty( $p['optout'] ) ) return false;
+        $c = self::settings()['care'];
+        $text = trim( mb_substr( sanitize_textarea_field( $text ), 0, 500 ) );
+        if ( $text !== '' ) $c['texts'][ $k ] = strpos( $text, '{link}' ) === false ? $text . ' {link}' : $text;
+        return self::care_send( $k, $b, $c );
+    }
+
     private static function care_send( string $k, array $b, array $c ): bool {
         $svc  = self::service( (int) $b['service_id'] );
         $path = self::settings()['waitlist']['path'];
