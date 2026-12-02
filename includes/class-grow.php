@@ -1,6 +1,9 @@
 <?php
 if ( ! defined( 'ABSPATH' ) ) exit;
 
+// Grow's API itself (no orders) is the shared pay core: lib/booking-core/pay (Openly_Pay_Grow), also used by the platform.
+require_once dirname( __DIR__ ) . '/lib/booking-core/pay/pay.php';
+
 /**
  * Grow (Meshulam) payments for Israeli stores, through Grow's Light API
  * (https://developers.grow.business/reference/introduction).
@@ -40,10 +43,10 @@ class Qwoo_Grow {
     ];
 
     /** Grow refuses Bit payments above this (error 271). */
-    const BIT_MAX = 3600;
+    const BIT_MAX = Openly_Pay_Grow::BIT_MAX;
 
-    const LIVE_URL    = 'https://secure.meshulam.co.il/api/light/server/1.0/';
-    const SANDBOX_URL = 'https://sandbox.meshulam.co.il/api/light/server/1.0/';
+    const LIVE_URL    = Openly_Pay_Grow::LIVE_URL;
+    const SANDBOX_URL = Openly_Pay_Grow::SANDBOX_URL;
 
     public static function init() {
         add_filter( 'woocommerce_payment_gateways', [ __CLASS__, 'register_gateways' ] );
@@ -202,42 +205,17 @@ class Qwoo_Grow {
 
     /**
      * POSTs to a Light API method (as form data, which Grow requires) and
-     * answers with its `data`, or a WP_Error with Grow's message.
+     * answers with its `data`, or a WP_Error with Grow's message (Openly_Pay_Grow::api).
      */
     public static function api( $method, array $fields, $test = null ) {
-        $test     = $test === null ? self::settings()['test'] : (bool) $test;
-        $boundary = 'qwoo' . wp_generate_password( 24, false );
-        $body     = '';
-        foreach ( $fields as $name => $value ) {
-            if ( $value === null || is_array( $value ) ) {
-                continue;
-            }
-            $body .= "--{$boundary}\r\nContent-Disposition: form-data; name=\"" . str_replace( [ '"', "\r", "\n" ], '', (string) $name ) . "\"\r\n\r\n" . $value . "\r\n";
-        }
-        $body .= "--{$boundary}--\r\n";
+        $test = $test === null ? self::settings()['test'] : (bool) $test;
+        return Openly_Pay_Grow::api( $method, $fields, $test );
+    }
 
-        $response = wp_safe_remote_post( ( $test ? self::SANDBOX_URL : self::LIVE_URL ) . $method, [
-            'timeout' => 25,
-            'headers' => [ 'Content-Type' => 'multipart/form-data; boundary=' . $boundary, 'Accept' => 'application/json' ],
-            'body'    => $body,
-        ] );
-        if ( is_wp_error( $response ) ) {
-            error_log( 'qwoo: Grow ' . $method . ' failed: ' . $response->get_error_message() );
-            return new WP_Error( 'qwoo_grow_unreachable', 'Grow can\'t be reached right now. Try again in a minute.', [ 'status' => 502 ] );
-        }
-        $json = json_decode( (string) wp_remote_retrieve_body( $response ), true );
-        if ( ! is_array( $json ) ) {
-            error_log( 'qwoo: Grow ' . $method . ' answered HTTP ' . wp_remote_retrieve_response_code( $response ) . ' without JSON.' );
-            return new WP_Error( 'qwoo_grow_bad_answer', 'Grow didn\'t answer as expected. Try again in a minute.', [ 'status' => 502 ] );
-        }
-        if ( (string) ( $json['status'] ?? '' ) !== '1' ) {
-            $err  = is_array( $json['err'] ?? null ) ? $json['err'] : [];
-            $code = (int) ( $err['id'] ?? 0 );
-            $text = trim( wp_strip_all_tags( (string) ( $err['message'] ?? '' ) ) );
-            error_log( sprintf( 'qwoo: Grow %s error %d: %s', $method, $code, $text ) );
-            return new WP_Error( 'qwoo_grow_' . $code, $text !== '' ? $text : 'Grow refused the request.', [ 'status' => 400, 'grow_code' => $code ] );
-        }
-        return is_array( $json['data'] ?? null ) ? $json['data'] : [];
+    /** The identifiers in the pay core's shape (Openly_Pay_Grow): { test, user_id, methods: { key: { page_code } } }. */
+    private static function creds() {
+        $s = self::settings();
+        return [ 'test' => $s['test'], 'user_id' => $s['user_id'], 'methods' => array_map( static fn( $m ) => [ 'page_code' => $m['page_code'] ], $s['methods'] ) ];
     }
 
     /* ---------------- checkout ---------------- */
@@ -248,8 +226,8 @@ class Qwoo_Grow {
     }
 
     /**
-     * Opens Grow's payment page for an order: the fields for
-     * createPaymentProcess, the call, and the order meta.
+     * Opens Grow's payment page for an order (Openly_Pay_Grow::start makes
+     * the createPaymentProcess call) and saves the order meta.
      * Returns the page's address, or a WP_Error with a message for the shopper.
      */
     public static function start_payment( WC_Order $order, $key ) {
@@ -260,77 +238,54 @@ class Qwoo_Grow {
             return new WP_Error( 'qwoo_grow_off', Qwoo_I18n::t( 'This payment method isn\'t available right now. Choose another one.' ) );
         }
 
-        $name = self::clean( trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ), 60 );
-        if ( count( preg_split( '/\s+/u', $name, -1, PREG_SPLIT_NO_EMPTY ) ) < 2 ) {
-            return new WP_Error( 'qwoo_grow_name', Qwoo_I18n::t( 'Enter your first and last name to pay with {method}.', [ 'method' => $m['title'] ] ) );
-        }
-        $phone = self::israeli_mobile( $order->get_billing_phone() );
-        if ( $phone === '' ) {
-            return new WP_Error( 'qwoo_grow_phone', Qwoo_I18n::t( 'Enter an Israeli mobile number (05…) to pay with {method}.', [ 'method' => $m['title'] ] ) );
-        }
-        $total = (float) $order->get_total();
-        if ( $total <= 0 ) {
-            return new WP_Error( 'qwoo_grow_sum', Qwoo_I18n::t( 'This order has nothing to pay.' ) );
-        }
-        if ( $key === 'bit' && $total > self::BIT_MAX ) {
-            return new WP_Error( 'qwoo_grow_bit_max', Qwoo_I18n::t( 'Bit payments are up to {max}. Choose another payment method.', [ 'max' => '₪' . number_format( self::BIT_MAX ) ] ) );
-        }
-
-        $back   = [ 'orderId' => $order->get_id(), 'order_key' => $order->get_order_key(), 'billing_email' => $order->get_billing_email(), 'pm' => 'grow_' . $key ];
-        $fields = [
-            'pageCode'            => $m['page_code'],
-            'userId'              => $s['user_id'],
-            'chargeType'          => '1',
-            'sum'                 => wc_format_decimal( $total, 2 ),
-            'description'         => self::clean( Qwoo_I18n::t( 'Order #{n}', [ 'n' => $order->get_order_number() ] ) . ' ' . html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ), 100 ),
+        $back = [ 'orderId' => $order->get_id(), 'order_key' => $order->get_order_key(), 'billing_email' => $order->get_billing_email(), 'pm' => 'grow_' . $key ];
+        $page = Openly_Pay_Grow::start( self::creds(), [
+            'method'            => $key,
+            'amount'            => (float) $order->get_total(),
+            'currency'          => $order->get_currency(),
+            'ref'               => (string) $order->get_id(),
+            'description'       => Qwoo_I18n::t( 'Order #{n}', [ 'n' => $order->get_order_number() ] ) . ' ' . html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
+            'name'              => trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ),
+            'phone'             => $order->get_billing_phone(),
+            'email'             => $order->get_billing_email(),
+            'company'           => $order->get_billing_company(),
             // Grow adds "&response=success" and the cFields to this address.
-            'successUrl'          => add_query_arg( array_map( 'rawurlencode', $back ), $site . '/thank-you' ),
-            'cancelUrl'           => $site . '/checkout',
-            'notifyUrl'           => self::notify_url( $order ),
-            'pageField[fullName]' => $name,
-            'pageField[phone]'    => $phone,
-            'cField1'             => (string) $order->get_id(),
-        ];
-        if ( is_email( $order->get_billing_email() ) ) {
-            $fields['pageField[email]'] = $order->get_billing_email();
-        }
-        // Installments: cards only; the shopper picks 1…max on Grow's page.
-        if ( $key === 'card' && $s['max_payments'] > 1 && ( $s['installments_from'] === '' || $total >= (float) $s['installments_from'] ) ) {
-            $fields['maxPaymentNum'] = (string) $s['max_payments'];
-        }
-        // Grow's invoice: the order's lines, when they add up to the total exactly (Grow refuses otherwise).
-        if ( $s['invoices'] ) {
-            $lines = self::invoice_lines( $order );
-            if ( $lines ) {
-                foreach ( $lines as $i => $line ) {
-                    foreach ( $line as $field => $value ) {
-                        $fields[ "productData[{$i}][{$field}]" ] = $value;
-                    }
-                }
-                $company                        = self::clean( $order->get_billing_company(), 60 );
-                $fields['pageField[invoiceName]'] = $company !== '' ? $company : $name;
+            'success_url'       => add_query_arg( array_map( 'rawurlencode', $back ), $site . '/thank-you' ),
+            'cancel_url'        => $site . '/checkout',
+            'notify_url'        => self::notify_url( $order ),
+            'max_payments'      => $s['max_payments'],
+            'installments_from' => $s['installments_from'],
+            'invoice'           => $s['invoices'],
+            'lines'             => $s['invoices'] ? self::invoice_lines( $order ) : null,
+            'labels'            => [ 'item' => Qwoo_I18n::t( 'Item' ) ],
+        ] );
+        if ( is_wp_error( $page ) ) {
+            switch ( $page->get_error_code() ) {
+                case 'openly_pay_name':
+                    return new WP_Error( 'qwoo_grow_name', Qwoo_I18n::t( 'Enter your first and last name to pay with {method}.', [ 'method' => $m['title'] ] ) );
+                case 'openly_pay_phone':
+                    return new WP_Error( 'qwoo_grow_phone', Qwoo_I18n::t( 'Enter an Israeli mobile number (05…) to pay with {method}.', [ 'method' => $m['title'] ] ) );
+                case 'openly_pay_sum':
+                    return new WP_Error( 'qwoo_grow_sum', Qwoo_I18n::t( 'This order has nothing to pay.' ) );
+                case 'openly_pay_bit_max':
+                    return new WP_Error( 'qwoo_grow_bit_max', Qwoo_I18n::t( 'Bit payments are up to {max}. Choose another payment method.', [ 'max' => '₪' . number_format( self::BIT_MAX ) ] ) );
+                case 'openly_pay_off':
+                    return new WP_Error( 'qwoo_grow_off', Qwoo_I18n::t( 'This payment method isn\'t available right now. Choose another one.' ) );
             }
-        }
-
-        $data = self::api( 'createPaymentProcess', $fields, $s['test'] );
-        if ( is_wp_error( $data ) ) {
-            $order->add_order_note( 'Grow didn\'t open a payment page: ' . $data->get_error_message() );
-            return new WP_Error( 'qwoo_grow_start', Qwoo_I18n::t( 'The payment page couldn\'t be opened. Check your details and try again, or choose another payment method.' ) );
-        }
-        $url  = esc_url_raw( (string) ( $data['url'] ?? '' ), [ 'https' ] );
-        $host = (string) wp_parse_url( $url, PHP_URL_HOST );
-        if ( $url === '' || ! preg_match( '/(^|\.)(meshulam\.co\.il|grow\.link|grow\.business)$/', $host ) || empty( $data['processId'] ) || empty( $data['processToken'] ) ) {
-            error_log( 'qwoo: Grow createPaymentProcess answered without a usable page address.' );
+            $api = $page->get_error_data()['api'] ?? null;
+            if ( is_wp_error( $api ) ) {
+                $order->add_order_note( 'Grow didn\'t open a payment page: ' . $api->get_error_message() );
+            }
             return new WP_Error( 'qwoo_grow_start', Qwoo_I18n::t( 'The payment page couldn\'t be opened. Check your details and try again, or choose another payment method.' ) );
         }
 
-        $order->update_meta_data( '_qwoo_grow_process_id', (string) $data['processId'] );
-        $order->update_meta_data( '_qwoo_grow_process_token', (string) $data['processToken'] );
-        $order->update_meta_data( '_qwoo_grow_page_code', $m['page_code'] );
+        $order->update_meta_data( '_qwoo_grow_process_id', $page['ref']['process_id'] );
+        $order->update_meta_data( '_qwoo_grow_process_token', $page['ref']['process_token'] );
+        $order->update_meta_data( '_qwoo_grow_page_code', $page['ref']['page_code'] );
         $order->update_meta_data( '_qwoo_grow_test', $s['test'] ? 'yes' : 'no' );
         $order->add_order_note( $s['test'] ? 'Grow test payment page opened (sandbox: no real money).' : 'Grow payment page opened. Waiting for the payment.' );
         $order->save();
-        return $url;
+        return $page['url'];
     }
 
     /** Where Grow reports the payment: this order, signed so nobody else can point Grow (or anyone) at another order. */
@@ -343,70 +298,35 @@ class Qwoo_Grow {
     }
 
     /**
-     * The order's lines for Grow's invoice: [ { catalogNumber, quantity, price, itemDescription } ],
-     * prices with tax. [] when they can't add up to the order total exactly
-     * (a negative fee, rounding): Grow then invoices the total as one sum.
+     * The order's lines for Grow's invoice, in the pay core's shape: [ { name, qty, total, sku } ], totals
+     * with tax (Openly_Pay_Grow::lines splits them and checks they add up to the total exactly; when they
+     * don't, Grow invoices the total as one sum). Null with a negative fee (a discount line).
      */
     private static function invoice_lines( WC_Order $order ) {
         $lines = [];
-        $sum   = 0.0;
-        $add   = static function ( $name, $qty, $total, $sku = '' ) use ( &$lines, &$sum ) {
-            $total = round( (float) $total, 2 );
-            $qty   = max( 1, (int) $qty );
-            $unit  = round( $total / $qty, 2 );
-            if ( abs( $unit * $qty - $total ) > 0.001 ) {
-                // Doesn't split evenly: one line for all of them.
-                $name = $name . ' x' . $qty;
-                $qty  = 1;
-                $unit = $total;
-            }
-            $lines[] = [ 'catalogNumber' => self::clean( $sku, 40 ), 'quantity' => (string) $qty, 'price' => wc_format_decimal( $unit, 2 ), 'itemDescription' => self::clean( $name, 100 ) ];
-            $sum    += $unit * $qty;
-        };
         foreach ( $order->get_items() as $item ) {
             $product = $item->get_product();
-            $add( $item->get_name(), $item->get_quantity(), (float) $item->get_total() + (float) $item->get_total_tax(), $product ? (string) $product->get_sku() : '' );
+            $lines[] = [ 'name' => $item->get_name(), 'qty' => $item->get_quantity(), 'total' => (float) $item->get_total() + (float) $item->get_total_tax(), 'sku' => $product ? (string) $product->get_sku() : '' ];
         }
         $shipping = (float) $order->get_shipping_total() + (float) $order->get_shipping_tax();
         if ( $shipping > 0 ) {
-            $add( Qwoo_I18n::t( 'Shipping' ) . ( $order->get_shipping_method() ? ': ' . $order->get_shipping_method() : '' ), 1, $shipping );
+            $lines[] = [ 'name' => Qwoo_I18n::t( 'Shipping' ) . ( $order->get_shipping_method() ? ': ' . $order->get_shipping_method() : '' ), 'qty' => 1, 'total' => $shipping ];
         }
         foreach ( $order->get_fees() as $fee ) {
             $amount = (float) $fee->get_total() + (float) $fee->get_total_tax();
             if ( $amount < 0 ) {
-                return [];
+                return null;
             }
             if ( $amount > 0 ) {
-                $add( $fee->get_name(), 1, $amount );
-            }
-        }
-        if ( ! $lines || abs( $sum - (float) $order->get_total() ) > 0.005 ) {
-            return [];
-        }
-        // Grow's item names can't be empty.
-        foreach ( $lines as $i => $line ) {
-            if ( $line['itemDescription'] === '' ) {
-                $lines[ $i ]['itemDescription'] = Qwoo_I18n::t( 'Item' );
+                $lines[] = [ 'name' => $fee->get_name(), 'qty' => 1, 'total' => $amount ];
             }
         }
         return $lines;
     }
 
-    /** Grow asks for no special characters: letters (any language), digits, spaces and . , - ( ) / # only. */
-    private static function clean( $text, $max ) {
-        $text = html_entity_decode( wp_strip_all_tags( (string) $text ), ENT_QUOTES );
-        $text = preg_replace( '/[^\p{L}\p{N}\s.,\-()\/#]/u', ' ', $text );
-        $text = trim( preg_replace( '/\s+/u', ' ', $text ) );
-        return mb_substr( $text, 0, $max );
-    }
-
     /** "054-123 4567", "+972 54…" → "0541234567"; '' when it isn't an Israeli mobile number. */
     public static function israeli_mobile( $phone ) {
-        $digits = preg_replace( '/\D+/', '', (string) $phone );
-        if ( strpos( $digits, '972' ) === 0 ) {
-            $digits = '0' . substr( $digits, 3 );
-        }
-        return preg_match( '/^05\d{8}$/', $digits ) ? $digits : '';
+        return Openly_Pay::israeli_mobile( $phone );
     }
 
     /* ---------------- after the payment ---------------- */
@@ -461,9 +381,9 @@ class Qwoo_Grow {
     }
 
     /**
-     * Asks Grow whether the order's payment process was paid, in full, and
-     * if so completes the order and approves the transaction (once).
-     * Returns true when paid, false when not (yet), or a WP_Error.
+     * Asks Grow whether the order's payment process was paid, in full
+     * (Openly_Pay_Grow::check), and if so completes the order and approves
+     * the transaction (once). Returns true when paid, false when not (yet), or a WP_Error.
      */
     public static function confirm( WC_Order $order ) {
         $process = (string) $order->get_meta( '_qwoo_grow_process_id' );
@@ -476,6 +396,7 @@ class Qwoo_Grow {
         if ( $order->is_paid() && $order->get_meta( '_qwoo_grow_approved' ) === 'yes' ) {
             return true;
         }
+        $ref = [ 'process_id' => $process, 'process_token' => $token, 'page_code' => $page, 'test' => $test ];
 
         // One at a time per order (Grow's call and the storefront's check can meet).
         $lock = 'qwoo_grow_lock_' . $order->get_id();
@@ -486,26 +407,18 @@ class Qwoo_Grow {
             update_option( $lock, time(), false );
         }
         try {
-            $data = self::api( 'getPaymentProcessInfo', [ 'pageCode' => $page, 'processId' => $process, 'processToken' => $token ], $test );
-            if ( is_wp_error( $data ) ) {
-                return new WP_Error( 'qwoo_grow_retry', $data->get_error_message() );
+            $check = Openly_Pay_Grow::check( self::creds(), $ref, (float) $order->get_total() );
+            if ( is_wp_error( $check ) ) {
+                return $check;
             }
-            $paid = null;
-            foreach ( (array) ( $data['transactions'] ?? [] ) as $tx ) {
-                // statusCode 2 = paid ("שולם").
-                if ( is_array( $tx ) && (string) ( $tx['statusCode'] ?? '' ) === '2' ) {
-                    $paid = $tx;
-                    break;
-                }
-            }
-            if ( ! $paid ) {
+            if ( $check['status'] === 'open' ) {
                 return false;
             }
-            $sum = (float) ( $paid['sum'] ?? 0 );
-            if ( abs( $sum - (float) $order->get_total() ) > 0.01 ) {
+            $paid = $check['raw'];
+            if ( $check['status'] === 'mismatch' ) {
                 if ( $order->get_meta( '_qwoo_grow_sum_warned' ) !== 'yes' ) {
                     $order->update_meta_data( '_qwoo_grow_sum_warned', 'yes' );
-                    $order->add_order_note( sprintf( 'Grow reports a payment of %s, but the order total is %s. The order was not marked as paid: check it in Grow.', wc_format_decimal( $sum, 2 ), wc_format_decimal( $order->get_total(), 2 ) ) );
+                    $order->add_order_note( sprintf( 'Grow reports a payment of %s, but the order total is %s. The order was not marked as paid: check it in Grow.', wc_format_decimal( $check['sum'], 2 ), wc_format_decimal( $order->get_total(), 2 ) ) );
                     $order->update_status( 'on-hold' );
                     $order->save();
                 }
@@ -526,11 +439,7 @@ class Qwoo_Grow {
             }
 
             if ( $order->get_meta( '_qwoo_grow_approved' ) !== 'yes' ) {
-                $fields = [ 'pageCode' => $page, 'processId' => $process, 'processToken' => $token ];
-                foreach ( [ 'transactionId', 'transactionToken', 'transactionTypeId', 'paymentType', 'sum', 'firstPaymentSum', 'periodicalPaymentSum', 'paymentsNum', 'allPaymentsNum', 'paymentDate', 'asmachta', 'description', 'fullName', 'payerPhone', 'payerEmail', 'cardSuffix', 'cardType', 'cardTypeCode', 'cardBrand', 'cardBrandCode', 'cardExp' ] as $field ) {
-                    $fields[ $field ] = is_scalar( $paid[ $field ] ?? null ) ? (string) $paid[ $field ] : '';
-                }
-                $approved = self::api( 'approveTransaction', $fields, $test );
+                $approved = Openly_Pay_Grow::approve( self::creds(), $ref, $paid );
                 if ( is_wp_error( $approved ) ) {
                     // The payment stands either way (Grow's docs); it's retried on Grow's next call or check.
                     error_log( 'qwoo: Grow approveTransaction for order ' . $order->get_id() . ': ' . $approved->get_error_message() );
@@ -552,17 +461,12 @@ class Qwoo_Grow {
         if ( $tx === '' || $token === '' ) {
             return new WP_Error( 'qwoo_grow_refund', 'This order has no Grow payment to refund.' );
         }
-        $data = self::api( 'refundTransaction', [
-            'userId'           => self::settings()['user_id'],
-            'pageCode'         => (string) $order->get_meta( '_qwoo_grow_page_code' ),
-            'transactionId'    => $tx,
-            'transactionToken' => $token,
-            'refundSum'        => wc_format_decimal( $amount, 2 ),
-        ], $order->get_meta( '_qwoo_grow_test' ) === 'yes' );
+        $ref  = [ 'page_code' => (string) $order->get_meta( '_qwoo_grow_page_code' ), 'test' => $order->get_meta( '_qwoo_grow_test' ) === 'yes' ];
+        $data = Openly_Pay_Grow::refund( self::creds(), $ref, [ 'id' => $tx, 'token' => $token ], (float) $amount, (float) $order->get_total() );
         if ( is_wp_error( $data ) ) {
-            return new WP_Error( 'qwoo_grow_refund', 'Grow: ' . $data->get_error_message() );
+            return $data;
         }
-        $order->add_order_note( sprintf( 'Refunded %s through Grow%s.', wc_format_decimal( $amount, 2 ), ! empty( $data['transactionId'] ) ? ' (transaction ' . sanitize_text_field( (string) $data['transactionId'] ) . ')' : '' ) );
+        $order->add_order_note( sprintf( 'Refunded %s through Grow%s.', wc_format_decimal( $amount, 2 ), $data['tx'] !== '' ? ' (transaction ' . $data['tx'] . ')' : '' ) );
         return true;
     }
 }

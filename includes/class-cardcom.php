@@ -1,6 +1,9 @@
 <?php
 if ( ! defined( 'ABSPATH' ) ) exit;
 
+// Cardcom's API itself (no orders) is the shared pay core: lib/booking-core/pay (Openly_Pay_Cardcom), also used by the platform.
+require_once dirname( __DIR__ ) . '/lib/booking-core/pay/pay.php';
+
 /**
  * Cardcom payments (Israel), through Cardcom's API v11 "Low Profile" payment
  * page (https://secure.cardcom.solutions/Api/v11/Docs).
@@ -42,7 +45,7 @@ class Qwoo_Cardcom {
         'googlepay' => 'Google Pay',
     ];
 
-    const API = 'https://secure.cardcom.solutions/api/v11/';
+    const API = Openly_Pay_Cardcom::API;
 
     /** Cardcom's pages and their Bit page. */
     const HOSTS = '/(^|\.)(cardcom\.solutions|cardcom\.co\.il)$/';
@@ -231,17 +234,8 @@ class Qwoo_Cardcom {
     /** Opens (and leaves unused) a 1-shekel page with these details. Null when Cardcom accepts them. */
     private static function check_details( $terminal, $api_name ) {
         $site = self::storefront() !== '' ? self::storefront() : home_url();
-        $data = self::api( 'LowProfile/Create', [
-            'TerminalNumber'     => (int) $terminal,
-            'ApiName'            => $api_name,
-            'Amount'             => 1,
-            'ReturnValue'        => 'qwoo-check',
-            'ProductName'        => 'Check',
-            'SuccessRedirectUrl' => $site,
-            'FailedRedirectUrl'  => $site,
-            'WebHookUrl'         => rest_url( 'qwoo-cardcom/v1/notify' ),
-        ] );
-        if ( ! is_wp_error( $data ) ) {
+        $data = Openly_Pay_Cardcom::check_details( (string) $terminal, (string) $api_name, $site, rest_url( 'qwoo-cardcom/v1/notify' ) );
+        if ( $data === null ) {
             return null;
         }
         if ( $data->get_error_code() === 'qwoo_cardcom_603' ) {
@@ -254,30 +248,16 @@ class Qwoo_Cardcom {
 
     /**
      * POSTs JSON to an API v11 method and answers with Cardcom's answer, or a
-     * WP_Error with Cardcom's message (ResponseCode other than 0).
+     * WP_Error with Cardcom's message, ResponseCode other than 0 (Openly_Pay_Cardcom::api).
      */
     public static function api( $method, array $body ) {
-        $response = wp_safe_remote_post( self::API . $method, [
-            'timeout' => 25,
-            'headers' => [ 'Content-Type' => 'application/json', 'Accept' => 'application/json' ],
-            'body'    => wp_json_encode( $body ),
-        ] );
-        if ( is_wp_error( $response ) ) {
-            error_log( 'qwoo: Cardcom ' . $method . ' failed: ' . $response->get_error_message() );
-            return new WP_Error( 'qwoo_cardcom_unreachable', 'Cardcom can\'t be reached right now. Try again in a minute.', [ 'status' => 502 ] );
-        }
-        $json = json_decode( (string) wp_remote_retrieve_body( $response ), true );
-        if ( ! is_array( $json ) ) {
-            error_log( 'qwoo: Cardcom ' . $method . ' answered HTTP ' . wp_remote_retrieve_response_code( $response ) . ' without JSON.' );
-            return new WP_Error( 'qwoo_cardcom_bad_answer', 'Cardcom didn\'t answer as expected. Try again in a minute.', [ 'status' => 502 ] );
-        }
-        $code = (int) ( $json['ResponseCode'] ?? -1 );
-        if ( $code !== 0 ) {
-            $text = trim( wp_strip_all_tags( (string) ( $json['Description'] ?? '' ) ) );
-            error_log( sprintf( 'qwoo: Cardcom %s error %d: %s', $method, $code, $text ) );
-            return new WP_Error( 'qwoo_cardcom_' . $code, $text !== '' ? $text : 'Cardcom refused the request.', [ 'status' => 400, 'cardcom_code' => $code, 'answer' => $json ] );
-        }
-        return $json;
+        return Openly_Pay_Cardcom::api( $method, $body );
+    }
+
+    /** The details in the pay core's shape (Openly_Pay_Cardcom): { test, terminal, api_name, api_password }. */
+    private static function creds() {
+        $s = self::settings();
+        return [ 'test' => $s['test'], 'terminal' => $s['terminal'], 'api_name' => $s['api_name'], 'api_password' => $s['api_password'] ];
     }
 
     /* ---------------- checkout ---------------- */
@@ -288,19 +268,14 @@ class Qwoo_Cardcom {
     }
 
     /**
-     * Opens Cardcom's payment page for an order. Returns the page's address
+     * Opens Cardcom's payment page for an order (Openly_Pay_Cardcom::start). Returns the page's address
      * (Bit: the Bit page), or a WP_Error with a message for the shopper.
      */
     public static function start_payment( WC_Order $order, $key ) {
         $s    = self::settings();
-        $m    = $s['methods'][ $key ];
         $site = self::storefront();
         if ( ! self::ready( $key ) || $site === '' ) {
             return new WP_Error( 'qwoo_cardcom_off', Qwoo_I18n::t( 'This payment method isn\'t available right now. Choose another one.' ) );
-        }
-        $total = round( (float) $order->get_total(), 2 );
-        if ( $total <= 0 ) {
-            return new WP_Error( 'qwoo_cardcom_sum', Qwoo_I18n::t( 'This order has nothing to pay.' ) );
         }
 
         $pm   = 'cardcom_' . $key;
@@ -310,70 +285,54 @@ class Qwoo_Cardcom {
         $frame   = self::display( $key ) === 'frame';
         $success = $frame ? add_query_arg( array_map( 'rawurlencode', $back + [ 'to' => 'thank-you' ] ), $site . '/__pay-return' ) : add_query_arg( array_map( 'rawurlencode', $back ), $site . '/thank-you' );
         $failed  = $frame ? $site . '/__pay-return?to=checkout' : $site . '/checkout';
-        $name    = self::clean( trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ), 50 );
-        $lang    = strpos( (string) get_locale(), 'he' ) === 0 ? 'he' : 'en';
 
-        $body = [
-            'TerminalNumber'     => (int) $s['terminal'],
-            'ApiName'            => $s['api_name'],
-            'Operation'          => 'ChargeOnly',
-            'ReturnValue'        => (string) $order->get_id(),
-            'Amount'             => $total,
-            'ISOCoinName'        => get_woocommerce_currency(),
-            'Language'           => $lang,
-            'ProductName'        => self::clean( Qwoo_I18n::t( 'Order #{n}', [ 'n' => $order->get_order_number() ] ) . ' ' . html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ), 100 ),
-            'SuccessRedirectUrl' => $success,
-            'FailedRedirectUrl'  => $failed,
-            'CancelRedirectUrl'  => $failed,
-            'WebHookUrl'         => self::notify_url( $order ),
-            'UIDefinition'       => array_filter( [
-                'CardOwnerNameValue'  => $name,
-                'CardOwnerEmailValue' => is_email( $order->get_billing_email() ) ? $order->get_billing_email() : '',
-                'CardOwnerPhoneValue' => self::clean( $order->get_billing_phone(), 20 ),
-            ] ),
-        ];
-        // Installments: cards only; the shopper picks 1…max on Cardcom's page.
-        if ( $key === 'card' && $s['max_payments'] > 1 && ( $s['installments_from'] === '' || $total >= (float) $s['installments_from'] ) ) {
-            $body['AdvancedDefinition'] = [ 'MaxNumOfPayments' => $s['max_payments'] ];
-        }
-        // Cardcom's invoice / receipt, made by Cardcom once the payment goes through.
-        if ( $s['invoices'] ) {
-            $company          = self::clean( $order->get_billing_company(), 50 );
-            $body['Document'] = array_filter( [
-                'Name'          => $company !== '' ? $company : ( $name !== '' ? $name : Qwoo_I18n::t( 'Customer' ) ),
-                'Email'         => is_email( $order->get_billing_email() ) ? $order->get_billing_email() : '',
-                'IsSendByEmail' => is_email( $order->get_billing_email() ) ? true : null,
-                'Mobile'        => self::clean( $order->get_billing_phone(), 20 ),
-                'AddressLine1'  => self::clean( $order->get_billing_address_1(), 100 ),
-                'City'          => self::clean( $order->get_billing_city(), 50 ),
-                'ExternalId'    => (string) $order->get_order_number(),
-                'Products'      => self::invoice_lines( $order ),
-            ], static fn( $v ) => $v !== '' && $v !== null );
-        }
-
-        $data = self::api( 'LowProfile/Create', $body );
-        if ( is_wp_error( $data ) ) {
-            $order->add_order_note( 'Cardcom didn\'t open a payment page: ' . $data->get_error_message() );
-            return new WP_Error( 'qwoo_cardcom_start', Qwoo_I18n::t( 'The payment page couldn\'t be opened. Check your details and try again, or choose another payment method.' ) );
-        }
-        $url = (string) ( $key === 'bit' ? ( $data['UrlToBit'] ?? '' ) : ( $data['Url'] ?? '' ) );
-        if ( $key === 'bit' && $url === '' ) {
-            $order->add_order_note( 'Cardcom gave no Bit page: Bit may not be turned on for this Cardcom terminal.' );
-            return new WP_Error( 'qwoo_cardcom_bit', Qwoo_I18n::t( 'This payment method isn\'t available right now. Choose another one.' ) );
-        }
-        $url  = esc_url_raw( $url, [ 'https' ] );
-        $host = (string) wp_parse_url( $url, PHP_URL_HOST );
-        if ( $url === '' || ! preg_match( self::HOSTS, $host ) || empty( $data['LowProfileId'] ) ) {
-            error_log( 'qwoo: Cardcom LowProfile/Create answered without a usable page address (' . $host . ').' );
+        $page = Openly_Pay_Cardcom::start( self::creds(), [
+            'method'            => $key,
+            'amount'            => (float) $order->get_total(),
+            'currency'          => get_woocommerce_currency(),
+            'ref'               => (string) $order->get_id(),
+            'lang'              => strpos( (string) get_locale(), 'he' ) === 0 ? 'he' : 'en',
+            'description'       => Qwoo_I18n::t( 'Order #{n}', [ 'n' => $order->get_order_number() ] ) . ' ' . html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
+            'name'              => trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ),
+            'phone'             => $order->get_billing_phone(),
+            'email'             => $order->get_billing_email(),
+            'company'           => $order->get_billing_company(),
+            'address'           => $order->get_billing_address_1(),
+            'city'              => $order->get_billing_city(),
+            'external_id'       => (string) $order->get_order_number(),
+            'success_url'       => $success,
+            'cancel_url'        => $failed,
+            'notify_url'        => self::notify_url( $order ),
+            'max_payments'      => $s['max_payments'],
+            'installments_from' => $s['installments_from'],
+            'invoice'           => $s['invoices'],
+            'lines'             => $s['invoices'] ? self::invoice_lines( $order ) : null,
+            'labels'            => [ 'item' => Qwoo_I18n::t( 'Item' ), 'customer' => Qwoo_I18n::t( 'Customer' ), 'whole' => Qwoo_I18n::t( 'Order #{n}', [ 'n' => $order->get_order_number() ] ) ],
+        ] );
+        if ( is_wp_error( $page ) ) {
+            if ( $page->get_error_code() === 'openly_pay_sum' ) {
+                return new WP_Error( 'qwoo_cardcom_sum', Qwoo_I18n::t( 'This order has nothing to pay.' ) );
+            }
+            if ( $page->get_error_code() === 'openly_pay_bit' ) {
+                $order->add_order_note( 'Cardcom gave no Bit page: Bit may not be turned on for this Cardcom terminal.' );
+                return new WP_Error( 'qwoo_cardcom_bit', Qwoo_I18n::t( 'This payment method isn\'t available right now. Choose another one.' ) );
+            }
+            if ( $page->get_error_code() === 'openly_pay_off' ) {
+                return new WP_Error( 'qwoo_cardcom_off', Qwoo_I18n::t( 'This payment method isn\'t available right now. Choose another one.' ) );
+            }
+            $api = $page->get_error_data()['api'] ?? null;
+            if ( is_wp_error( $api ) ) {
+                $order->add_order_note( 'Cardcom didn\'t open a payment page: ' . $api->get_error_message() );
+            }
             return new WP_Error( 'qwoo_cardcom_start', Qwoo_I18n::t( 'The payment page couldn\'t be opened. Check your details and try again, or choose another payment method.' ) );
         }
 
-        $order->update_meta_data( '_qwoo_cardcom_lp_id', sanitize_text_field( (string) $data['LowProfileId'] ) );
+        $order->update_meta_data( '_qwoo_cardcom_lp_id', $page['ref']['lp_id'] );
         $order->update_meta_data( '_qwoo_cardcom_terminal', $s['terminal'] );
         $order->update_meta_data( '_qwoo_cardcom_test', $s['test'] ? 'yes' : 'no' );
         $order->add_order_note( $s['test'] ? 'Cardcom test payment page opened (test terminal).' : 'Cardcom payment page opened. Waiting for the payment.' );
         $order->save();
-        return $url;
+        return $page['url'];
     }
 
     /** Where Cardcom reports the payment: this order, signed so nobody can point it at another order. */
@@ -386,54 +345,30 @@ class Qwoo_Cardcom {
     }
 
     /**
-     * The order's lines for Cardcom's document: [ { ProductID, Description, Quantity, UnitCost, TotalLineCost } ],
-     * prices with tax. When they don't add up to the total exactly (a discount
-     * fee, rounding), one line with the whole total, so Cardcom accepts it.
+     * The order's lines for Cardcom's document, in the pay core's shape: [ { name, qty, total, sku } ], totals
+     * with tax. Null with a negative fee (a discount): Openly_Pay_Cardcom::lines then sends one line with
+     * the whole total, as it does when the lines don't add up to it exactly.
      */
     private static function invoice_lines( WC_Order $order ) {
         $lines = [];
-        $sum   = 0.0;
-        $add   = static function ( $name, $qty, $total, $sku = '' ) use ( &$lines, &$sum ) {
-            $total = round( (float) $total, 2 );
-            $qty   = max( 1, (int) $qty );
-            $line  = [ 'Description' => self::clean( $name, 100 ) ?: Qwoo_I18n::t( 'Item' ), 'Quantity' => $qty, 'UnitCost' => round( $total / $qty, 2 ), 'TotalLineCost' => $total ];
-            $sku   = self::clean( $sku, 40 );
-            if ( $sku !== '' ) {
-                $line['ProductID'] = $sku;
-            }
-            $lines[] = $line;
-            $sum    += $total;
-        };
         foreach ( $order->get_items() as $item ) {
             $product = $item->get_product();
-            $add( $item->get_name(), $item->get_quantity(), (float) $item->get_total() + (float) $item->get_total_tax(), $product ? (string) $product->get_sku() : '' );
+            $lines[] = [ 'name' => $item->get_name(), 'qty' => $item->get_quantity(), 'total' => (float) $item->get_total() + (float) $item->get_total_tax(), 'sku' => $product ? (string) $product->get_sku() : '' ];
         }
         $shipping = (float) $order->get_shipping_total() + (float) $order->get_shipping_tax();
         if ( $shipping > 0 ) {
-            $add( Qwoo_I18n::t( 'Shipping' ) . ( $order->get_shipping_method() ? ': ' . $order->get_shipping_method() : '' ), 1, $shipping );
+            $lines[] = [ 'name' => Qwoo_I18n::t( 'Shipping' ) . ( $order->get_shipping_method() ? ': ' . $order->get_shipping_method() : '' ), 'qty' => 1, 'total' => $shipping ];
         }
-        $ok = true;
         foreach ( $order->get_fees() as $fee ) {
             $amount = (float) $fee->get_total() + (float) $fee->get_total_tax();
             if ( $amount < 0 ) {
-                $ok = false;
-            } elseif ( $amount > 0 ) {
-                $add( $fee->get_name(), 1, $amount );
+                return null;
+            }
+            if ( $amount > 0 ) {
+                $lines[] = [ 'name' => $fee->get_name(), 'qty' => 1, 'total' => $amount ];
             }
         }
-        $total = round( (float) $order->get_total(), 2 );
-        if ( ! $ok || ! $lines || abs( $sum - $total ) > 0.005 ) {
-            return [ [ 'Description' => self::clean( Qwoo_I18n::t( 'Order #{n}', [ 'n' => $order->get_order_number() ] ), 100 ), 'Quantity' => 1, 'UnitCost' => $total, 'TotalLineCost' => $total ] ];
-        }
         return $lines;
-    }
-
-    /** Plain text for Cardcom's fields: no tags, no control characters, no quotes or angle brackets. */
-    private static function clean( $text, $max ) {
-        $text = html_entity_decode( wp_strip_all_tags( (string) $text ), ENT_QUOTES );
-        $text = preg_replace( '/[\x00-\x1f<>"\'\\\\]/u', ' ', $text );
-        $text = trim( preg_replace( '/\s+/u', ' ', $text ) );
-        return mb_substr( $text, 0, $max );
     }
 
     /* ---------------- after the payment ---------------- */
@@ -489,9 +424,9 @@ class Qwoo_Cardcom {
     }
 
     /**
-     * Asks Cardcom whether the order's payment page was paid, in full, and if
-     * so completes the order (once). True when paid, false when not (yet),
-     * or a WP_Error when Cardcom couldn't be asked.
+     * Asks Cardcom whether the order's payment page was paid, in full (Openly_Pay_Cardcom::check), and if
+     * so completes the order (once). True when paid, false when not (yet), or a WP_Error when Cardcom
+     * couldn't be asked.
      */
     public static function confirm( WC_Order $order ) {
         $lp       = (string) $order->get_meta( '_qwoo_cardcom_lp_id' );
@@ -519,55 +454,47 @@ class Qwoo_Cardcom {
             update_option( $lock, time(), false );
         }
         try {
-            $data = self::api( 'LowProfile/GetLpResult', [ 'TerminalNumber' => (int) $terminal, 'ApiName' => $s['api_name'], 'LowProfileId' => $lp ] );
-            if ( is_wp_error( $data ) ) {
-                $code = (int) ( $data->get_error_data()['cardcom_code'] ?? 0 );
-                // Not paid (yet): the page is open, or the shopper's attempt failed.
-                if ( $code > 0 ) {
-                    return false;
-                }
-                return new WP_Error( 'qwoo_cardcom_retry', $data->get_error_message() );
+            $check = Openly_Pay_Cardcom::check( self::creds(), [ 'lp_id' => $lp, 'terminal' => $terminal, 'test' => $test ], (float) $order->get_total(), (string) $order->get_id() );
+            if ( is_wp_error( $check ) ) {
+                return $check;
             }
-            $tx = is_array( $data['TranzactionInfo'] ?? null ) ? $data['TranzactionInfo'] : null;
-            if ( (string) ( $data['ReturnValue'] ?? '' ) !== (string) $order->get_id() || (string) ( $data['LowProfileId'] ?? $lp ) !== $lp ) {
+            if ( $check['status'] === 'other' ) {
                 error_log( 'qwoo: Cardcom result for order ' . $order->get_id() . ' names another order.' );
                 return false;
             }
-            if ( ! $tx || (int) ( $tx['ResponseCode'] ?? -1 ) !== 0 || ! empty( $tx['IsRefund'] ) ) {
+            if ( $check['status'] === 'open' ) {
                 return false;
             }
-            $sum = (float) ( $tx['Amount'] ?? 0 );
-            if ( abs( $sum - (float) $order->get_total() ) > 0.01 ) {
+            if ( $check['status'] === 'mismatch' ) {
                 if ( $order->get_meta( '_qwoo_cardcom_sum_warned' ) !== 'yes' ) {
                     $order->update_meta_data( '_qwoo_cardcom_sum_warned', 'yes' );
-                    $order->add_order_note( sprintf( 'Cardcom reports a payment of %s, but the order total is %s. The order was not marked as paid: check it in Cardcom.', wc_format_decimal( $sum, 2 ), wc_format_decimal( $order->get_total(), 2 ) ) );
+                    $order->add_order_note( sprintf( 'Cardcom reports a payment of %s, but the order total is %s. The order was not marked as paid: check it in Cardcom.', wc_format_decimal( $check['sum'], 2 ), wc_format_decimal( $order->get_total(), 2 ) ) );
                     $order->update_status( 'on-hold' );
                     $order->save();
                 }
                 return false;
             }
 
-            $tx_id = (string) (int) ( $tx['TranzactionId'] ?? $data['TranzactionId'] ?? 0 );
-            $order->update_meta_data( '_qwoo_cardcom_tx_id', $tx_id );
-            $order->update_meta_data( '_qwoo_cardcom_approval', sanitize_text_field( (string) ( $tx['ApprovalNumber'] ?? '' ) ) );
-            $order->update_meta_data( '_qwoo_cardcom_last4', sanitize_text_field( (string) ( $tx['Last4CardDigitsString'] ?? '' ) ) );
-            $order->update_meta_data( '_qwoo_cardcom_payments', (string) (int) ( $tx['NumberOfPayments'] ?? 1 ) );
-            $doc = is_array( $data['DocumentInfo'] ?? null ) ? $data['DocumentInfo'] : null;
-            if ( $doc && (int) ( $doc['ResponseCode'] ?? -1 ) === 0 ) {
-                $order->update_meta_data( '_qwoo_cardcom_doc_number', sanitize_text_field( (string) ( $doc['DocumentNumber'] ?? '' ) ) );
-                $order->update_meta_data( '_qwoo_cardcom_doc_url', esc_url_raw( (string) ( $doc['DocumentUrl'] ?? '' ), [ 'https' ] ) );
+            $tx = $check['tx'];
+            $order->update_meta_data( '_qwoo_cardcom_tx_id', $tx['id'] );
+            $order->update_meta_data( '_qwoo_cardcom_approval', $tx['approval'] );
+            $order->update_meta_data( '_qwoo_cardcom_last4', $tx['last4'] );
+            $order->update_meta_data( '_qwoo_cardcom_payments', $tx['payments'] );
+            if ( $tx['doc_number'] !== '' || $tx['doc_url'] !== '' ) {
+                $order->update_meta_data( '_qwoo_cardcom_doc_number', $tx['doc_number'] );
+                $order->update_meta_data( '_qwoo_cardcom_doc_url', $tx['doc_url'] );
             }
             $parts = array_filter( [
-                ! empty( $tx['Last4CardDigitsString'] ) ? '••' . sanitize_text_field( (string) $tx['Last4CardDigitsString'] ) : '',
-                ! empty( $tx['ApprovalNumber'] ) ? 'approval ' . sanitize_text_field( (string) $tx['ApprovalNumber'] ) : '',
-                (int) ( $tx['NumberOfPayments'] ?? 1 ) > 1 ? (int) $tx['NumberOfPayments'] . ' payments' : '',
-                $doc && ! empty( $doc['DocumentNumber'] ) ? 'document ' . sanitize_text_field( (string) $doc['DocumentNumber'] ) : '',
+                $tx['last4'] !== '' ? '••' . $tx['last4'] : '',
+                $tx['approval'] !== '' ? 'approval ' . $tx['approval'] : '',
+                (int) $tx['payments'] > 1 ? (int) $tx['payments'] . ' payments' : '',
+                $tx['doc_number'] !== '' ? 'document ' . $tx['doc_number'] : '',
             ] );
             $order->add_order_note( ( $test ? 'Paid with Cardcom (test terminal)' : 'Paid with Cardcom' ) . ( $parts ? ': ' . implode( ', ', $parts ) : '' ) . '.' );
-            if ( $doc && (int) ( $doc['ResponseCode'] ?? -1 ) !== 0 ) {
-                $order->add_order_note( 'Cardcom didn\'t make the invoice: ' . sanitize_text_field( (string) ( $doc['Description'] ?? '' ) ) );
+            if ( ! empty( $tx['doc_failed'] ) ) {
+                $order->add_order_note( 'Cardcom didn\'t make the invoice: ' . $tx['doc_error'] );
             }
-            $order->payment_complete( $tx_id );
+            $order->payment_complete( $tx['id'] );
             return true;
         } finally {
             delete_option( $lock );
@@ -581,18 +508,11 @@ class Qwoo_Cardcom {
         if ( $tx <= 0 ) {
             return new WP_Error( 'qwoo_cardcom_refund', 'This order has no Cardcom payment to refund.' );
         }
-        if ( $s['api_password'] === '' ) {
-            return new WP_Error( 'qwoo_cardcom_refund', 'To refund through Cardcom, add your Cardcom API password in Settings → Payments.' );
-        }
-        $body = [ 'ApiName' => $s['api_name'], 'ApiPassword' => $s['api_password'], 'TransactionId' => $tx, 'AllowMultipleRefunds' => true ];
-        if ( abs( (float) $amount - (float) $order->get_total() ) > 0.005 ) {
-            $body['PartialSum'] = round( (float) $amount, 2 );
-        }
-        $data = self::api( 'Transactions/RefundByTransactionId', $body );
+        $data = Openly_Pay_Cardcom::refund( self::creds(), [], [ 'id' => $tx ], (float) $amount, (float) $order->get_total() );
         if ( is_wp_error( $data ) ) {
-            return new WP_Error( 'qwoo_cardcom_refund', 'Cardcom: ' . $data->get_error_message() );
+            return $data;
         }
-        $order->add_order_note( sprintf( 'Refunded %s through Cardcom%s.', wc_format_decimal( $amount, 2 ), ! empty( $data['NewTranzactionId'] ) ? ' (transaction ' . (int) $data['NewTranzactionId'] . ')' : '' ) . ( $s['invoices'] ? ' If Cardcom made an invoice for this order, make the matching credit document in Cardcom.' : '' ) );
+        $order->add_order_note( sprintf( 'Refunded %s through Cardcom%s.', wc_format_decimal( $amount, 2 ), $data['tx'] !== '' ? ' (transaction ' . $data['tx'] . ')' : '' ) . ( $s['invoices'] ? ' If Cardcom made an invoice for this order, make the matching credit document in Cardcom.' : '' ) );
         return true;
     }
 }
