@@ -14,7 +14,9 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  *                     replaced; a group's shared time rows, booking_id 0, are kept once)
  *   settings          the engine's settings (the store's feed key and alert address stay its own)
  *   legacy            { secret, max }: the old manage-link secret (Openly_Bk::check_key) and the newest id it covers
- * Answers { services, staff, bookings, slots } counts.
+ *   packages, passes, waitlist  phase 6a: packages sold, the packages customers hold (their codes keep working;
+ *                     a platform payment number becomes a note), people still waiting for a place
+ * Answers { services, staff, bookings, slots, packages, passes, waitlist } counts.
  */
 class Qwoo_Appt_Import {
 
@@ -22,7 +24,12 @@ class Qwoo_Appt_Import {
     const STAFF_COLS   = [ 'id', 'status', 'sort', 'data', 'created', 'updated' ];
     const BOOKING_COLS = [ 'id', 'service_id', 'staff_id', 'sess', 'start_utc', 'end_utc', 'seats', 'status', 'hold_until', 'hold_token', 'ip_hash',
         'customer_id', 'name', 'email', 'phone', 'answers', 'place', 'price', 'due_now', 'currency', 'order_id', 'lang', 'tz', 'moves', 'reminded',
-        'source', 'video', 'cal_event', 'cal_state', 'cal_tries', 'cal_flag', 'cal_note', 'confirm_state', 'confirm_at', 'note', 'log', 'created', 'updated' ];
+        'source', 'video', 'cal_event', 'cal_state', 'cal_tries', 'cal_flag', 'cal_note', 'confirm_state', 'confirm_at', 'note', 'log', 'created', 'updated',
+        'parts', 'series', 'pass_id' ];
+    // Phase 6a: packages, the packages customers hold, the waitlist.
+    const PACKAGE_COLS  = [ 'id', 'status', 'sort', 'data', 'created', 'updated' ];
+    const PASS_COLS     = [ 'id', 'package_id', 'code', 'name', 'email', 'phone', 'customer_id', 'total', 'used', 'expires_utc', 'status', 'price', 'currency', 'source', 'pay_ref', 'note', 'log', 'created', 'updated' ];
+    const WAITLIST_COLS = [ 'id', 'service_id', 'staff_id', 'day', 'start_utc', 'seats', 'parts', 'name', 'email', 'phone', 'lang', 'status', 'booking_id', 'offered_at', 'created', 'updated' ];
     const STATUSES     = [ 'confirmed', 'pending', 'requested', 'cancelled', 'noshow', 'done', 'blocked', 'declined' ];
     const MAX_ROWS     = 500;
 
@@ -32,7 +39,7 @@ class Qwoo_Appt_Import {
             return new WP_Error( 'qwoo_appt_import', 'Appointments aren\'t installed on this store.', [ 'status' => 409 ] );
         }
         Qwoo_Appointments::maybe_install();
-        $out = [ 'services' => 0, 'staff' => 0, 'bookings' => 0, 'slots' => 0 ];
+        $out = [ 'services' => 0, 'staff' => 0, 'bookings' => 0, 'slots' => 0, 'packages' => 0, 'passes' => 0, 'waitlist' => 0 ];
 
         if ( is_array( $p['legacy'] ?? null ) && preg_match( '/^[a-f0-9]{64}$/', (string) ( $p['legacy']['secret'] ?? '' ) ) ) {
             $old = get_option( 'qwoo_appt_legacy_secret', [] );
@@ -41,7 +48,7 @@ class Qwoo_Appt_Import {
         }
 
         if ( is_array( $p['settings'] ?? null ) ) {
-            $in   = array_intersect_key( $p['settings'], array_flip( [ 'enabled', 'hours', 'dates', 'rules', 'reminders', 'confirm_text', 'terms', 'quick', 'channels', 'sms_texts' ] ) );
+            $in   = array_intersect_key( $p['settings'], array_flip( [ 'enabled', 'hours', 'dates', 'rules', 'reminders', 'confirm_text', 'terms', 'quick', 'channels', 'sms_texts', 'waitlist' ] ) );
             $done = Qwoo_Appointments::save_settings( $in );
             if ( is_wp_error( $done ) ) {
                 unset( $in['enabled'] );
@@ -57,6 +64,33 @@ class Qwoo_Appt_Import {
                 if ( $kind === 'services' ) $row['product_id'] = 0; // "Also show it as a product" starts again here
                 if ( $wpdb->replace( $table, $row ) !== false ) $out[ $kind ]++;
             }
+        }
+
+        // Phase 6a: packages (a store sells them online through its own hidden product), passes, the waitlist.
+        $port = Qwoo_Appointments::port();
+        foreach ( array_slice( (array) ( $p['packages'] ?? [] ), 0, self::MAX_ROWS ) as $row ) {
+            $row = self::clean( $row, self::PACKAGE_COLS );
+            if ( ! $row || (int) $row['id'] <= 0 ) continue;
+            if ( $wpdb->replace( $port->table( 'packages' ), $row ) !== false ) {
+                $out['packages']++;
+                $pkg = Qwoo_Appointments::package( (int) $row['id'] );
+                if ( $pkg ) Qwoo_Appointments::sync_package_product( $pkg );
+            }
+        }
+        foreach ( array_slice( (array) ( $p['passes'] ?? [] ), 0, 5000 ) as $row ) {
+            $row = self::clean( $row, self::PASS_COLS );
+            if ( ! $row || (int) $row['id'] <= 0 ) continue;
+            if ( (int) ( $row['pay_ref'] ?? 0 ) > 0 ) {
+                $row['note'] = trim( (string) ( $row['note'] ?? '' ) . ' Paid on Openly Bookings (payment ' . (int) $row['pay_ref'] . ').' );
+            }
+            $row['pay_ref']     = 0;
+            $row['customer_id'] = 0;
+            if ( $wpdb->replace( $port->table( 'passes' ), $row ) !== false ) $out['passes']++;
+        }
+        foreach ( array_slice( (array) ( $p['waitlist'] ?? [] ), 0, 5000 ) as $row ) {
+            $row = self::clean( $row, self::WAITLIST_COLS );
+            if ( ! $row || (int) $row['id'] <= 0 || ! in_array( (string) ( $row['status'] ?? '' ), [ 'waiting', 'offered' ], true ) ) continue;
+            if ( $wpdb->replace( $port->table( 'waitlist' ), $row ) !== false ) $out['waitlist']++;
         }
 
         $ids = [];

@@ -19,11 +19,12 @@ class Qwoo_Appointments extends Openly_Bk {
 
     const OPTION      = 'qwoo_appt_settings';
     const DB_OPTION   = 'qwoo_appt_db';
-    const DB_VERSION  = '4';
+    const DB_VERSION  = '5'; // 5: waitlist, packages, passes; bookings.parts / series / pass_id (phase 6a)
     const CALENDAR    = 'qwoo_appt_calendar'; // { connected, provider, email, invite } (the platform sets it)
     const BUSY_GEN    = 'qwoo_appt_busy_gen'; // bumped when Google says something changed
     const PRODUCTS    = 'qwoo_appt_products';
     const LISTED      = 'qwoo_appt_listed'; // service products shown in the shop
+    const PKG_PRODUCTS = 'qwoo_appt_pkg_products'; // package id => its hidden product (phase 6a)
     const LOCK        = 'qwoo_appt_lock';
     const FEATURE     = 'appointments';
 
@@ -104,6 +105,48 @@ class Qwoo_Appointments extends Openly_Bk {
         $product = $product_id ? wc_get_product( $product_id ) : null;
         $sid     = $product ? (int) $product->get_meta( '_qwoo_appt_service' ) : 0;
         return $sid ? self::service( $sid ) : null;
+    }
+
+    /**
+     * A package sold online gets a hidden virtual product (the cart line, priced from the pass); off / not sold
+     * online: the product is drafted. Never listed (it's in the hidden products list).
+     */
+    public static function sync_package_product( array $pkg ): void {
+        if ( ! function_exists( 'wc_get_product' ) ) return;
+        $map     = (array) get_option( self::PKG_PRODUCTS, [] );
+        $pid     = (int) ( $map[ $pkg['id'] ] ?? 0 );
+        $product = $pid ? wc_get_product( $pid ) : null;
+        $sell    = $pkg['status'] === 'active' && ! empty( $pkg['online'] ) && (float) $pkg['price'] > 0;
+        if ( ! $sell && ! $product ) return;
+        if ( ! $product || $product->get_status() === 'trash' ) $product = new WC_Product_Simple();
+        $product->set_name( $pkg['name'] );
+        $product->set_status( $sell ? 'publish' : 'draft' );
+        $product->set_catalog_visibility( 'hidden' );
+        $product->set_virtual( true );
+        $product->set_sold_individually( true );
+        $product->set_manage_stock( false );
+        $product->set_stock_status( 'instock' );
+        $product->set_regular_price( (string) $pkg['price'] );
+        $product->set_price( (string) $pkg['price'] );
+        $product->set_reviews_allowed( false );
+        $product->update_meta_data( '_qwoo_appt_package', (int) $pkg['id'] );
+        $new = (int) $product->save();
+        if ( ! $new ) return;
+        wp_set_object_terms( $new, [], 'product_cat' );
+        $map[ $pkg['id'] ] = $new;
+        update_option( self::PKG_PRODUCTS, $map, false );
+        if ( ! in_array( $new, self::product_ids(), true ) ) update_option( self::PRODUCTS, array_merge( self::product_ids(), [ $new ] ), false );
+    }
+
+    public static function forget_package_product( int $id ): void {
+        $map = (array) get_option( self::PKG_PRODUCTS, [] );
+        $pid = (int) ( $map[ $id ] ?? 0 );
+        if ( $pid ) {
+            wp_trash_post( $pid );
+            self::forget_product( $pid );
+        }
+        unset( $map[ $id ] );
+        update_option( self::PKG_PRODUCTS, $map, false );
     }
 
     /* ---------------- privacy ---------------- */

@@ -83,6 +83,11 @@ class Qwoo_Appointments_Shop {
         register_rest_route( self::NS, '/appointments/ics', [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_ics' ] ] + $open );
         register_rest_route( self::NS, '/appointments/feed', [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_feed' ] ] + $open );
         register_rest_route( self::NS, '/appointments/mine', [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_mine' ], 'permission_callback' => 'qwoo_require_login' ] );
+        // Phase 6a: the waitlist, its kept-time link, packages (check a code, buy one).
+        register_rest_route( self::NS, '/appointments/waitlist', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'rest_waitlist' ] ] + $open );
+        register_rest_route( self::NS, '/appointments/claim', [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_claim' ] ] + $open );
+        register_rest_route( self::NS, '/appointments/pass', [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_pass' ] ] + $open );
+        register_rest_route( self::NS, '/appointments/pass/start', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'rest_pass_start' ] ] + $open );
     }
 
     /* ---------------- what shoppers see ---------------- */
@@ -103,6 +108,9 @@ class Qwoo_Appointments_Shop {
             }, Qwoo_Appointments::service_staff( $s ) ),
             'anyone' => (bool) $s['anyone'],
             'approval' => $s['approval'] === 'owner',
+            // Phase 6a: add-ons, and whether it can be added to another service's visit.
+            'addons' => Qwoo_Appointments::public_addons( $s ),
+            'together' => ! empty( $s['together'] ),
         ];
     }
 
@@ -119,6 +127,9 @@ class Qwoo_Appointments_Shop {
             'enabled' => true, 'services' => $list, 'tz' => wp_timezone_string(), 'currency' => get_woocommerce_currency(),
             'week_start' => (int) get_option( 'start_of_week', 0 ), 'terms' => $settings['terms'], 'confirm_text' => $settings['confirm_text'],
             'cancel_hours' => (int) $settings['rules']['cancel_hours'], 'today' => wp_date( 'Y-m-d' ),
+            // Phase 6a: the waitlist and the packages customers can buy here (through the cart).
+            'waitlist' => [ 'on' => $settings['waitlist']['on'], 'mode' => $settings['waitlist']['mode'] ],
+            'packages' => array_values( array_map( static fn( $p ) => Qwoo_Appointments::public_package( $p ) + [ 'buy' => (bool) Qwoo_Appointments::package_product( (int) $p['id'] ) ], Qwoo_Appointments::packages( true ) ) ),
         ] );
     }
 
@@ -132,7 +143,10 @@ class Qwoo_Appointments_Shop {
         $s = self::service_from( $r->get_param( 'service' ) );
         if ( ! $s ) return self::no_cache( [ 'message' => self::l( 'This service can\'t be booked right now.', 'אי אפשר לקבוע את השירות הזה כרגע.' ) ], 404 );
         Qwoo_Appointments::expire_holds();
-        $days = Qwoo_Appointments::free_times( $s, (string) $r->get_param( 'from' ), (string) $r->get_param( 'to' ), [ 'seats' => max( 1, (int) $r->get_param( 'seats' ) ), 'staff' => absint( $r->get_param( 'staff' ) ), 'with_taken' => (bool) $r->get_param( 'taken' ) ] );
+        // Add-ons / services added to the visit make it longer.
+        $v = Qwoo_Appointments::visit( $s, (string) $r->get_param( 'parts' ) );
+        if ( is_wp_error( $v ) ) return self::fail( $v );
+        $days = Qwoo_Appointments::free_times( $v[0], (string) $r->get_param( 'from' ), (string) $r->get_param( 'to' ), [ 'seats' => max( 1, (int) $r->get_param( 'seats' ) ), 'staff' => absint( $r->get_param( 'staff' ) ), 'with_taken' => (bool) $r->get_param( 'taken' ) ] );
         // Who is free stays on the store: the shopper sees times only.
         foreach ( $days as $date => $list ) {
             $days[ $date ] = array_map( static fn( $slot ) => array_diff_key( $slot, [ 'staff' => 1 ] ), $list );
@@ -147,8 +161,50 @@ class Qwoo_Appointments_Shop {
         if ( ! $s ) return self::no_cache( [ 'message' => self::l( 'This service can\'t be booked right now.', 'אי אפשר לקבוע את השירות הזה כרגע.' ) ], 404 );
         $start = Qwoo_Appointments::parse_start( $in['start'] ?? '' );
         if ( ! $start ) return self::no_cache( [ 'message' => self::l( 'Pick a time.', 'צריך לבחור זמן.' ) ], 400 );
-        $held = Qwoo_Appointments::hold( $s, $start, (int) ( $in['seats'] ?? 1 ), absint( $in['staff'] ?? 0 ) );
+        $v = Qwoo_Appointments::visit( $s, $in['parts'] ?? [] );
+        if ( is_wp_error( $v ) ) return self::fail( $v );
+        $held = Qwoo_Appointments::hold( $v[0], $start, (int) ( $in['seats'] ?? 1 ), absint( $in['staff'] ?? 0 ), $v[1] );
         return is_wp_error( $held ) ? self::fail( $held ) : self::no_cache( $held );
+    }
+
+    /* ---------------- phase 6a: waitlist and packages ---------------- */
+
+    public static function rest_waitlist( WP_REST_Request $r ) {
+        if ( self::limited( 'waitlist', 10, 600 ) ) return self::slow_down();
+        $in = (array) $r->get_json_params();
+        $s  = self::service_from( $in['service'] ?? 0 );
+        if ( ! $s ) return self::no_cache( [ 'message' => self::l( 'This service can\'t be booked right now.', 'אי אפשר לקבוע את השירות הזה כרגע.' ) ], 404 );
+        if ( trim( (string) ( $in['website'] ?? '' ) ) !== '' ) return self::no_cache( [ 'message' => self::l( 'Please try again.', 'אפשר לנסות שוב.' ) ], 400 );
+        $done = Qwoo_Appointments::waitlist_join( $s, $in );
+        return is_wp_error( $done ) ? self::fail( $done ) : self::no_cache( $done );
+    }
+
+    public static function rest_claim( WP_REST_Request $r ) {
+        if ( self::limited( 'claim', 30, 600 ) ) return self::slow_down();
+        $done = Qwoo_Appointments::waitlist_claim( (string) $r->get_param( 'token' ) );
+        return is_wp_error( $done ) ? self::fail( $done ) : self::no_cache( $done );
+    }
+
+    public static function rest_pass( WP_REST_Request $r ) {
+        if ( self::limited( 'pass', 20, 600 ) ) return self::slow_down();
+        $done = Qwoo_Appointments::pass_check( (string) $r->get_param( 'code' ), absint( $r->get_param( 'service' ) ), sanitize_email( (string) $r->get_param( 'email' ) ) );
+        return is_wp_error( $done ) ? self::fail( $done ) : self::no_cache( array_diff_key( $done, [ 'id' => 1 ] ) );
+    }
+
+    /** Buying a package: a pass waiting for its payment, then the cart (its hidden product) and the checkout. */
+    public static function rest_pass_start( WP_REST_Request $r ) {
+        if ( self::limited( 'pass_start', 10, 600 ) ) return self::slow_down();
+        $in  = (array) $r->get_json_params();
+        $pkg = Qwoo_Appointments::package( absint( $in['package'] ?? 0 ) );
+        $pid = $pkg ? Qwoo_Appointments::package_product( (int) $pkg['id'] ) : 0;
+        if ( ! $pkg || $pkg['status'] !== 'active' || ! $pkg['online'] || ! $pid || ! Qwoo_Appointments::active() ) return self::no_cache( [ 'message' => self::l( 'This package can\'t be bought online right now.', 'אי אפשר לקנות את החבילה הזאת באתר כרגע.' ) ], 404 );
+        $name  = sanitize_text_field( (string) ( $in['name'] ?? '' ) );
+        $email = sanitize_email( (string) ( $in['email'] ?? '' ) );
+        if ( $name === '' || ! is_email( $email ) ) return self::no_cache( [ 'message' => self::l( 'Please write your name and email.', 'צריך לכתוב שם ומייל.' ) ], 400 );
+        $id = Qwoo_Appointments::pass_create( $pkg, [ 'name' => $name, 'email' => $email, 'phone' => (string) ( $in['phone'] ?? '' ) ], 'online', 'pending' );
+        $row = $id ? Qwoo_Appointments::pass_row( $id ) : null;
+        if ( ! $row ) return self::no_cache( [ 'message' => self::l( 'Something went wrong. Please try again.', 'משהו השתבש. אפשר לנסות שוב.' ) ], 500 );
+        return self::no_cache( [ 'product_id' => $pid, 'hold' => (string) $row['code'], 'price' => (float) $pkg['price'], 'name' => $pkg['name'] ] );
     }
 
     public static function rest_release( WP_REST_Request $r ) {
@@ -186,13 +242,23 @@ class Qwoo_Appointments_Shop {
         $held = self::held( (string) ( $in['hold'] ?? '' ) );
         if ( is_wp_error( $held ) ) return self::fail( $held );
         [ $b, $s ] = $held;
-        if ( in_array( $s['pay'], [ 'full', 'deposit' ], true ) ) return self::no_cache( [ 'message' => self::l( 'This service is paid at checkout.', 'השירות הזה משולם בקופה.' ) ], 400 );
+        // Phase 6a: a package session pays for it (no checkout then).
+        $code = trim( (string) ( $in['pass'] ?? '' ) );
+        if ( $code === '' && in_array( $s['pay'], [ 'full', 'deposit' ], true ) && (float) $b['due_now'] > 0 ) return self::no_cache( [ 'message' => self::l( 'This service is paid at checkout.', 'השירות הזה משולם בקופה.' ) ], 400 );
         $d = Qwoo_Appointments::clean_details( $s, $in );
         if ( is_wp_error( $d ) ) return self::fail( $d );
         // Honeypot: a field people never see.
         if ( trim( (string) ( $in['website'] ?? '' ) ) !== '' ) return self::no_cache( [ 'message' => self::l( 'Please try again.', 'אפשר לנסות שוב.' ) ], 400 );
         Qwoo_Appointments::save_details( (int) $b['id'], $d );
-        if ( ! Qwoo_Appointments::confirm( (int) $b['id'] ) ) return self::no_cache( [ 'message' => self::l( 'That time was just taken. Please pick another one.', 'הזמן הזה נתפס הרגע. אפשר לבחור זמן אחר.' ) ], 409 );
+        if ( $code !== '' ) {
+            if ( self::limited( 'pass', 20, 600 ) ) return self::slow_down();
+            $used = Qwoo_Appointments::pass_use( (int) $b['id'], $code );
+            if ( is_wp_error( $used ) ) return self::fail( $used );
+        }
+        if ( ! Qwoo_Appointments::confirm( (int) $b['id'] ) ) {
+            if ( $code !== '' ) Qwoo_Appointments::pass_release( (int) $b['id'] );
+            return self::no_cache( [ 'message' => self::l( 'That time was just taken. Please pick another one.', 'הזמן הזה נתפס הרגע. אפשר לבחור זמן אחר.' ) ], 409 );
+        }
         $b = Qwoo_Appointments::booking( (int) $b['id'] );
         return self::no_cache( self::shopper_view( $b ) + [ 'key' => Qwoo_Appointments::key( (int) $b['id'], (string) $b['email'] ) ] );
     }
@@ -229,6 +295,9 @@ class Qwoo_Appointments_Shop {
             'place_type'   => $s ? (string) $s['place']['type'] : '',
             'contact'      => self::store_contact(),
             'again'        => $s && $s['status'] !== 'off' && ! empty( $s['in_shop'] ) && (int) $s['product_id'] ? '/product/' . rawurlencode( (string) get_post_field( 'post_name', (int) $s['product_id'] ) ) : '',
+            // Phase 6a: add-ons / extra services, and the package that paid for it.
+            'parts'        => array_map( static fn( $x ) => [ 'name' => (string) $x['name'], 'minutes' => (int) $x['minutes'], 'price' => (float) $x['price'] ], Qwoo_Appointments::parts_of( $b ) ),
+            'pass'         => (int) ( $b['pass_id'] ?? 0 ) && ( $pr = Qwoo_Appointments::pass_row( (int) $b['pass_id'] ) ) ? Qwoo_Appointments::pass_view( $pr, false ) : null,
         ];
     }
 
@@ -333,6 +402,13 @@ class Qwoo_Appointments_Shop {
     }
 
     public static function cart_item_ext( $item ): array {
+        $pass = is_array( $item ) ? (int) ( $item[ self::ITEM ]['pass'] ?? 0 ) : 0;
+        if ( $pass ) {
+            $row = Qwoo_Appointments::pass_row( $pass );
+            if ( ! $row ) return [];
+            $v = Qwoo_Appointments::pass_view( $row, false );
+            return [ 'key' => (string) ( $item[ self::ITEM ]['hold'] ?? '' ), 'hold' => (string) ( $item[ self::ITEM ]['hold'] ?? '' ), 'when' => sprintf( self::l( '%d sessions', '%d כניסות' ), (int) $v['total'] ), 'place' => '', 'until' => '', 'kept' => in_array( $row['status'], [ 'pending', 'active' ], true ) ];
+        }
         $hold = is_array( $item ) ? (string) ( $item[ self::ITEM ]['hold'] ?? '' ) : '';
         $id   = is_array( $item ) ? (int) ( $item[ self::ITEM ]['id'] ?? 0 ) : 0;
         $b    = $id ? Qwoo_Appointments::booking( $id ) : null;
@@ -356,6 +432,17 @@ class Qwoo_Appointments_Shop {
         $product = wc_get_product( (int) ( $data['id'] ?? 0 ) );
         if ( ! $product || ! self::is_booking_product( $product ) ) return $data;
         $given = $request['qwoo_booking'] ?? null;
+        // A package (punch card): its pass waits for this order's payment.
+        $pkg_id = (int) $product->get_meta( '_qwoo_appt_package' );
+        if ( $pkg_id ) {
+            $row = Qwoo_Appointments::pass_by_code( is_array( $given ) ? (string) ( $given['hold'] ?? '' ) : '' );
+            if ( ! $row || $row['status'] !== 'pending' || (int) $row['package_id'] !== $pkg_id ) {
+                throw new RouteException( 'qwoo_booking_details', esc_html( self::l( 'Choose the package again.', 'צריך לבחור את החבילה שוב.' ) ), 400 );
+            }
+            $data['quantity']                     = 1;
+            $data['cart_item_data'][ self::ITEM ] = [ 'pass' => (int) $row['id'], 'hold' => (string) $row['code'] ];
+            return $data;
+        }
         $held  = self::held( is_array( $given ) ? (string) ( $given['hold'] ?? '' ) : '' );
         if ( is_wp_error( $held ) ) throw new RouteException( 'qwoo_booking_expired', esc_html( $held->get_error_message() ), 410 );
         [ $b, $s ] = $held;
@@ -379,6 +466,12 @@ class Qwoo_Appointments_Shop {
     public static function set_prices( $cart ) {
         if ( ! $cart instanceof WC_Cart ) return;
         foreach ( $cart->get_cart() as $item ) {
+            $pass = (int) ( $item[ self::ITEM ]['pass'] ?? 0 );
+            if ( $pass && isset( $item['data'] ) && $item['data'] instanceof WC_Product ) {
+                $row = Qwoo_Appointments::pass_row( $pass );
+                if ( $row ) $item['data']->set_price( (float) $row['price'] );
+                continue;
+            }
             $id = (int) ( $item[ self::ITEM ]['id'] ?? 0 );
             if ( ! $id || ! isset( $item['data'] ) || ! $item['data'] instanceof WC_Product ) continue;
             $b = Qwoo_Appointments::booking( $id );
@@ -387,6 +480,11 @@ class Qwoo_Appointments_Shop {
     }
 
     public static function item_data( $data, $item ) {
+        $pass = (int) ( $item[ self::ITEM ]['pass'] ?? 0 );
+        if ( $pass && ( $row = Qwoo_Appointments::pass_row( $pass ) ) ) {
+            $data[] = [ 'key' => self::l( 'Sessions', 'כניסות' ), 'value' => (string) (int) $row['total'] ];
+            return $data;
+        }
         $id = (int) ( $item[ self::ITEM ]['id'] ?? 0 );
         $b  = $id ? Qwoo_Appointments::booking( $id ) : null;
         if ( ! $b ) return $data;
@@ -405,6 +503,11 @@ class Qwoo_Appointments_Shop {
     }
 
     public static function order_line( $item, $cart_item_key, $values ) {
+        $pass = (int) ( $values[ self::ITEM ]['pass'] ?? 0 );
+        if ( $pass ) {
+            $item->add_meta_data( '_qwoo_pass', $pass, true );
+            return;
+        }
         $id = (int) ( $values[ self::ITEM ]['id'] ?? 0 );
         $b  = $id ? Qwoo_Appointments::booking( $id ) : null;
         if ( ! $b ) return;
@@ -414,7 +517,7 @@ class Qwoo_Appointments_Shop {
     }
 
     public static function hide_item_meta( $meta, $item ) {
-        return array_filter( (array) $meta, static fn( $m ) => ( $m->key ?? '' ) !== '_qwoo_booking' );
+        return array_filter( (array) $meta, static fn( $m ) => ! in_array( $m->key ?? '', [ '_qwoo_booking', '_qwoo_pass' ], true ) );
     }
 
     private static function bookings_of( WC_Order $order ): array {
@@ -446,6 +549,14 @@ class Qwoo_Appointments_Shop {
     public static function on_status( $order_id, $from, $to, $order ) {
         if ( ! $order instanceof WC_Order ) $order = wc_get_order( $order_id );
         if ( ! $order ) return;
+        // Packages bought in this order: paid = the customer gets the code; cancelled / refunded = closed.
+        foreach ( $order->get_items() as $item ) {
+            $pass = (int) $item->get_meta( '_qwoo_pass' );
+            if ( ! $pass ) continue;
+            if ( in_array( $to, wc_get_is_paid_statuses(), true ) ) Qwoo_Appointments::pass_activate( $pass, $order->get_id() );
+            elseif ( $to === 'refunded' ) Qwoo_Appointments::pass_update( [ 'id' => $pass, 'action' => 'refunded', 'note' => 'Order #' . $order->get_id() ] );
+            elseif ( in_array( $to, [ 'cancelled', 'failed' ], true ) ) Qwoo_Appointments::pass_update( [ 'id' => $pass, 'action' => 'cancel', 'why' => 'Order #' . $order->get_id() ] );
+        }
         foreach ( self::bookings_of( $order ) as $id ) {
             $b = Qwoo_Appointments::booking( $id );
             if ( ! $b ) continue;

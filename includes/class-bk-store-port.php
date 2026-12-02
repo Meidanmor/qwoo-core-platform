@@ -10,7 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
 
-    const TABLES = [ 'services' => 'qwoo_appt_services', 'bookings' => 'qwoo_appt_bookings', 'staff' => 'qwoo_appt_staff', 'slots' => 'qwoo_appt_slots' ];
+    const TABLES = [ 'services' => 'qwoo_appt_services', 'bookings' => 'qwoo_appt_bookings', 'staff' => 'qwoo_appt_staff', 'slots' => 'qwoo_appt_slots', 'waitlist' => 'qwoo_appt_waitlist', 'packages' => 'qwoo_appt_packages', 'passes' => 'qwoo_appt_passes' ];
     const KEYS   = [ 'settings' => 'qwoo_appt_settings', 'calendar' => 'qwoo_appt_calendar', 'busy_gen' => 'qwoo_appt_busy_gen' ];
 
     /* ---- data ---- */
@@ -91,9 +91,13 @@ class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
         confirm_at DATETIME NULL,
         note TEXT NULL,
         log LONGTEXT NULL,
+        parts LONGTEXT NULL,
+        series VARCHAR(20) NOT NULL DEFAULT '',
+        pass_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
         created DATETIME NOT NULL,
         updated DATETIME NOT NULL,
         PRIMARY KEY  (id),
+        KEY series (series),
         KEY start_utc (start_utc),
         KEY status_hold (status,hold_until),
         KEY email (email),
@@ -118,6 +122,63 @@ class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
         PRIMARY KEY  (resource,unit,seat),
         KEY booking_id (booking_id),
         KEY sess (sess)
+        ) $charset;" );
+        // Phase 6a: the waitlist, packages and the packages customers hold.
+        dbDelta( 'CREATE TABLE ' . $this->table( 'waitlist' ) . " (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        service_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        staff_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        day VARCHAR(10) NOT NULL DEFAULT '',
+        start_utc DATETIME NULL,
+        seats SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+        parts LONGTEXT NULL,
+        name VARCHAR(190) NOT NULL DEFAULT '',
+        email VARCHAR(190) NOT NULL DEFAULT '',
+        phone VARCHAR(40) NOT NULL DEFAULT '',
+        lang VARCHAR(8) NOT NULL DEFAULT '',
+        status VARCHAR(10) NOT NULL DEFAULT 'waiting',
+        booking_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        offered_at DATETIME NULL,
+        created DATETIME NOT NULL,
+        updated DATETIME NOT NULL,
+        PRIMARY KEY  (id),
+        KEY status_day (status,day),
+        KEY email (email),
+        KEY booking_id (booking_id)
+        ) $charset;" );
+        dbDelta( 'CREATE TABLE ' . $this->table( 'packages' ) . " (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        status VARCHAR(10) NOT NULL DEFAULT 'active',
+        sort INT NOT NULL DEFAULT 0,
+        data LONGTEXT NULL,
+        created DATETIME NOT NULL,
+        updated DATETIME NOT NULL,
+        PRIMARY KEY  (id)
+        ) $charset;" );
+        dbDelta( 'CREATE TABLE ' . $this->table( 'passes' ) . " (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        package_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        code VARCHAR(16) NOT NULL DEFAULT '',
+        name VARCHAR(190) NOT NULL DEFAULT '',
+        email VARCHAR(190) NOT NULL DEFAULT '',
+        phone VARCHAR(40) NOT NULL DEFAULT '',
+        customer_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        total SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+        used SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+        expires_utc DATETIME NULL,
+        status VARCHAR(10) NOT NULL DEFAULT 'active',
+        price DECIMAL(14,4) NOT NULL DEFAULT 0,
+        currency VARCHAR(8) NOT NULL DEFAULT '',
+        source VARCHAR(10) NOT NULL DEFAULT 'owner',
+        pay_ref BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        note TEXT NULL,
+        log LONGTEXT NULL,
+        created DATETIME NOT NULL,
+        updated DATETIME NOT NULL,
+        PRIMARY KEY  (id),
+        KEY code (code),
+        KEY email (email),
+        KEY status (status)
         ) $charset;" );
         update_option( Qwoo_Appointments::DB_OPTION, Qwoo_Appointments::DB_VERSION, false );
     }
@@ -248,6 +309,21 @@ class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
 
     public function service_saved( array $svc ): void {
         Qwoo_Appointments::sync_product( $svc );
+    }
+
+    /* Phase 6a (optional port methods): a package's hidden product, bought through the cart. */
+    public function package_saved( array $pkg ): void {
+        Qwoo_Appointments::sync_package_product( $pkg );
+    }
+
+    public function package_deleted( int $id ): void {
+        Qwoo_Appointments::forget_package_product( $id );
+    }
+
+    public function package_product( int $id ): int {
+        $map = (array) get_option( Qwoo_Appointments::PKG_PRODUCTS, [] );
+        $pid = (int) ( $map[ $id ] ?? 0 );
+        return $pid && function_exists( 'wc_get_product' ) && ( $p = wc_get_product( $pid ) ) && $p->get_status() === 'publish' ? $pid : 0;
     }
 
     public function service_deleted( array $svc ): void {

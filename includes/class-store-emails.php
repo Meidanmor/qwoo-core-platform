@@ -47,6 +47,9 @@ class Qwoo_Store_Emails {
             'booking_cancelled'         => [ 'name' => 'Booking cancelled', 'when' => 'When a booking is cancelled', 'group' => 'customer', 'kind' => 'booking' ],
             'booking_requested'         => [ 'name' => 'Booking request received', 'when' => 'When someone asks for a time you approve yourself', 'group' => 'customer', 'kind' => 'booking' ],
             'booking_confirm_request'   => [ 'name' => 'Are you coming?', 'when' => 'Before a booking, when its service asks the customer to confirm', 'group' => 'customer', 'kind' => 'booking' ],
+            'booking_waitlist'          => [ 'name' => 'On the waitlist', 'when' => 'When someone joins the waitlist for a full time', 'group' => 'customer', 'kind' => 'booking' ],
+            'booking_waitlist_offer'    => [ 'name' => 'A place opened up', 'when' => 'When a place frees up for someone on the waitlist', 'group' => 'customer', 'kind' => 'booking' ],
+            'booking_package'           => [ 'name' => 'Your package', 'when' => 'When someone buys a package (or you sell one and choose to email it)', 'group' => 'customer', 'kind' => 'booking' ],
             'booking_declined'          => [ 'name' => 'Booking request declined', 'when' => 'When you decline a request, or don\'t answer in time', 'group' => 'customer', 'kind' => 'booking' ],
             'booking_new'               => [ 'name' => 'New booking', 'when' => 'When someone books or moves a time', 'group' => 'team', 'kind' => 'booking' ],
             'booking_request'           => [ 'name' => 'Booking request waiting for you', 'when' => 'When someone asks for a time you approve yourself', 'group' => 'team', 'kind' => 'booking' ],
@@ -266,8 +269,16 @@ class Qwoo_Store_Emails {
             $rows[] = $button( self::l( 'Go to the store', 'לחנות' ), 'shop' );
         } elseif ( $def['kind'] === 'booking' ) {
             $ended  = in_array( $id, [ 'booking_cancelled', 'booking_declined' ], true );
-            $rows[] = self::row( self::b( 'booking_details', [ 'padV' => 12, 'calendar' => $def['group'] === 'customer' && ! $ended && $id !== 'booking_requested' ] ) );
-            if ( $id === 'booking_request' ) {
+            $extra  = in_array( $id, [ 'booking_waitlist', 'booking_waitlist_offer', 'booking_package' ], true );
+            $rows[] = self::row( self::b( 'booking_details', [ 'padV' => 12, 'calendar' => $def['group'] === 'customer' && ! $ended && ! $extra && $id !== 'booking_requested' ] ) );
+            if ( $id === 'booking_waitlist_offer' ) {
+                $rows[] = $button( self::l( 'Book this time', 'לקביעת התור' ), 'booking' );
+                $rows[] = $text( self::l( 'Not for you any more? Just ignore this email: the place goes to the next person.', 'כבר לא מתאים? אפשר להתעלם מהמייל: המקום יעבור לאדם הבא.' ) );
+            } elseif ( $id === 'booking_waitlist' ) {
+                $rows[] = $button( self::l( 'See other free times', 'לזמנים פנויים אחרים' ), 'booking' );
+            } elseif ( $id === 'booking_package' ) {
+                $rows[] = $button( self::l( 'Book with your package', 'לקביעת תור עם החבילה' ), 'booking' );
+            } elseif ( $id === 'booking_request' ) {
                 $rows[] = $button( self::l( 'Approve or decline', 'אישור או דחייה' ), 'booking' );
             } elseif ( $def['group'] === 'team' ) {
                 $rows[] = $button( self::l( 'Open the booking', 'פתיחת התור' ), 'booking' );
@@ -315,6 +326,9 @@ class Qwoo_Store_Emails {
             case 'booking_cancelled':         return [ 'title' => self::l( 'Your booking was cancelled', 'התור שלך בוטל' ), 'text' => self::l( 'Your booking for {service_name} on {booking_date} at {booking_time} was cancelled.', 'התור שלך ל{service_name} ב{booking_date} בשעה {booking_time} בוטל.' ) ];
             case 'booking_new':               return [ 'title' => self::l( 'New booking: {customer_name}', 'תור חדש: {customer_name}' ), 'text' => self::l( '{service_name} on {booking_date} at {booking_time}.', '{service_name} ב{booking_date} בשעה {booking_time}.' ) ];
             case 'booking_requested':         return [ 'title' => self::l( 'We got your request, {first_name}', 'קיבלנו את הבקשה שלך, {first_name}' ), 'text' => self::l( 'You asked for {service_name} on {booking_date} at {booking_time}. We\'re keeping the time for you and will confirm it soon.', 'ביקשת {service_name} ב{booking_date} בשעה {booking_time}. אנחנו שומרים לך את הזמן ונאשר בקרוב.' ) ];
+            case 'booking_waitlist':          return [ 'title' => self::l( 'You\'re on the waitlist, {first_name}', 'נרשמת לרשימת ההמתנה, {first_name}' ), 'text' => self::l( 'We\'ll let you know as soon as a place opens up for {service_name} on {booking_date}.', 'נודיע לך ברגע שיתפנה מקום ל{service_name} ב{booking_date}.' ) ];
+            case 'booking_waitlist_offer':    return [ 'title' => self::l( 'A place opened up, {first_name}', 'התפנה מקום, {first_name}' ), 'text' => self::l( 'There\'s a free place for {service_name} on {booking_date}. Book it before it goes.', 'יש מקום פנוי ל{service_name} ב{booking_date}. כדאי לקבוע לפני שייתפס.' ) ];
+            case 'booking_package':           return [ 'title' => self::l( 'Your package is ready, {first_name}', 'החבילה שלך מוכנה, {first_name}' ), 'text' => self::l( 'Here are your package details. Use the code when you book, and the session is already paid.', 'הנה פרטי החבילה שלך. משתמשים בקוד בזמן קביעת התור, והכניסה כבר משולמת.' ) ];
             case 'booking_declined':          return [ 'title' => self::l( 'We can\'t make that time', 'לא נוכל להגיע לזמן הזה' ), 'text' => self::l( 'Sorry, {first_name}: we couldn\'t confirm {service_name} on {booking_date} at {booking_time}. If you paid, the payment is on its way back. You\'re welcome to pick another time.', 'מצטערים, {first_name}: לא יכולנו לאשר {service_name} ב{booking_date} בשעה {booking_time}. אם שילמת, התשלום בדרך חזרה. אפשר לבחור זמן אחר.' ) ];
             case 'booking_request':           return [ 'title' => self::l( 'Waiting for you: {customer_name}', 'מחכה לאישורך: {customer_name}' ), 'text' => self::l( '{service_name} on {booking_date} at {booking_time}. The time is held until you approve or decline.', '{service_name} ב{booking_date} בשעה {booking_time}. הזמן שמור עד שתאשר/י או תדחה/י.' ) ];
             case 'booking_confirm_request':   return [ 'title' => self::l( 'Are you coming, {first_name}?', 'מגיעים, {first_name}?' ), 'text' => self::l( 'Your booking for {service_name} is on {booking_date} at {booking_time}. Please let us know if you\'re coming: it takes one tap.', 'התור שלך ל{service_name} ב{booking_date} בשעה {booking_time}. נשמח לדעת אם מגיעים: זה לוקח לחיצה אחת.' ) ];
