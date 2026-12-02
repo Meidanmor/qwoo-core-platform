@@ -56,7 +56,7 @@ trait Qwoo_Platform_Exports {
         'order', 'date', 'status', 'customer', 'email', 'phone',
         'billing_company', 'billing_address_1', 'billing_address_2', 'billing_city', 'billing_state', 'billing_postcode', 'billing_country',
         'shipping_name', 'shipping_company', 'shipping_address_1', 'shipping_address_2', 'shipping_city', 'shipping_state', 'shipping_postcode', 'shipping_country', 'shipping_phone',
-        'product', 'sku', 'quantity', 'line_total',
+        'product', 'sku', 'quantity', 'line_total', 'product_answers',
         'shipping_method', 'shipping_cost', 'coupons', 'discount', 'tax', 'order_total', 'currency', 'payment_method', 'customer_note',
         'courier', 'tracking_number', 'tracking_url',
     ];
@@ -144,6 +144,7 @@ trait Qwoo_Platform_Exports {
                 'sku'               => '',
                 'quantity'          => '',
                 'line_total'        => '',
+                'product_answers'   => '',
                 'shipping_method'   => html_entity_decode( (string) $o->get_shipping_method(), ENT_QUOTES ),
                 'shipping_cost'     => wc_format_decimal( $o->get_shipping_total(), wc_get_price_decimals() ),
                 'coupons'           => implode( ', ', $o->get_coupon_codes() ),
@@ -169,6 +170,7 @@ trait Qwoo_Platform_Exports {
                 $line['sku']        = $product ? (string) $product->get_sku() : '';
                 $line['quantity']   = (int) $item->get_quantity();
                 $line['line_total'] = wc_format_decimal( (float) $item->get_total() + (float) $item->get_total_tax(), wc_get_price_decimals() );
+                $line['product_answers'] = Qwoo_Product_Fields::order_item_text( $item );
                 $rows[] = array_values( $line );
             }
         }

@@ -993,6 +993,7 @@ trait Qwoo_Platform_Migration {
             if ( $taxonomy === 'product_cat' ) {
                 self::mig_remember_path( 'term', $id, $t['link'] ?? '', 'product-category/' . $term->slug );
                 self::mig_seo( $id, 'term', $t['seo'] ?? [] );
+                if ( self::mig_is_package() && class_exists( 'Qwoo_Product_Fields' ) ) Qwoo_Product_Fields::save_category( (int) $id, $t['custom_fields'] ?? [] );
             } elseif ( $taxonomy === 'category' ) {
                 self::mig_remember_path( 'term', $id, $t['link'] ?? '', 'blog/category/' . $term->slug );
                 if ( self::mig_is_package() ) self::mig_seo( $id, 'term', $t['seo'] ?? [] );
@@ -1216,6 +1217,8 @@ trait Qwoo_Platform_Migration {
             self::mig_save_i18n( 'product', $id, $p['i18n'] ?? [] );
             $faq = Qwoo_Product_Extras::clean_faq( $p['faq'] ?? [] );
             $faq ? update_post_meta( $id, Qwoo_Product_Extras::FAQ_META, $faq ) : delete_post_meta( $id, Qwoo_Product_Extras::FAQ_META );
+            // Questions for the shopper (ids kept: the category ones it turned off point at them).
+            if ( class_exists( 'Qwoo_Product_Fields' ) ) Qwoo_Product_Fields::import_product( $id, $p['custom_fields'] ?? null );
             // The gallery's order with its videos (photos stay WooCommerce's gallery).
             $order = array_values( array_filter( array_map( [ __CLASS__, 'mig_image' ], (array) ( $p['media_order'] ?? [] ) ) ) );
             $has_video = (bool) array_filter( $order, static fn( $m ) => strpos( (string) get_post_mime_type( $m ), 'video/' ) === 0 );

@@ -121,6 +121,7 @@ require_once QWOO_PATH . 'includes/class-media-support.php';
 require_once QWOO_PATH . 'includes/class-webp.php';
 require_once QWOO_PATH . 'includes/trait-platform-product-tools.php';
 require_once QWOO_PATH . 'includes/class-product-extras.php';
+require_once QWOO_PATH . 'includes/class-product-fields.php';
 require_once QWOO_PATH . 'includes/class-zero-price.php';
 require_once QWOO_PATH . 'includes/class-sample-products.php';
 require_once QWOO_PATH . 'includes/class-shop-mode.php';

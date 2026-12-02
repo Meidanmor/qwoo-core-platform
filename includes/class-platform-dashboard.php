@@ -129,6 +129,7 @@ class Qwoo_Platform_Dashboard {
         'order_auto_cancel' => 'action_order_auto_cancel',
         'order_ship'          => 'action_order_ship',
         'order_label'         => 'action_order_label',
+        'order_field_file'    => 'action_order_field_file',
         'order_ship_cancel'   => 'action_order_ship_cancel',
         'order_tracking_save' => 'action_order_tracking_save',
         'couriers_get'        => 'action_couriers_get',
@@ -948,6 +949,8 @@ class Qwoo_Platform_Dashboard {
         Qwoo_Translations::save( 'product', $product->get_id(), ( is_array( $params['fields'] ?? null ) ? ( $params['fields']['translations'] ?? null ) : null ) );
         // Questions and answers, bought-together products (only when sent).
         Qwoo_Product_Extras::save( $product, $f );
+        // Questions for the shopper (only when sent; Qwoo_Product_Fields).
+        Qwoo_Product_Fields::save_product( $product, $f );
         // A sample product (the AI's prompt setup): only when sent.
         if ( array_key_exists( 'sample', $f ) ) {
             Qwoo_Sample_Products::set( $product->get_id(), filter_var( $f['sample'], FILTER_VALIDATE_BOOLEAN ) );
@@ -1506,6 +1509,8 @@ class Qwoo_Platform_Dashboard {
             'seo'          => Qwoo_Seo::for_editor( (int) $term->term_id, 'term' ),
             'seo_defaults' => Qwoo_Seo::term_defaults( $term ),
             'translations' => Qwoo_Translations::for_dashboard( 'term', (int) $term->term_id, true ),
+            // Questions every product in this category asks the shopper (Qwoo_Product_Fields).
+            'custom_fields' => Qwoo_Product_Fields::category_fields( (int) $term->term_id ),
         ];
     }
 
@@ -1568,6 +1573,9 @@ class Qwoo_Platform_Dashboard {
         $image ? update_term_meta( $term->term_id, 'thumbnail_id', $image ) : delete_term_meta( $term->term_id, 'thumbnail_id' );
         Qwoo_Seo::save( (int) $term->term_id, 'term', $seo );
         Qwoo_Translations::save( 'term', (int) $term->term_id, ( is_array( $params['fields'] ?? null ) ? ( $params['fields']['translations'] ?? null ) : null ), true );
+        if ( array_key_exists( 'custom_fields', $f ) ) {
+            Qwoo_Product_Fields::save_category( (int) $term->term_id, $f['custom_fields'] );
+        }
         return self::category_full( $term );
     }
 
@@ -3377,6 +3385,9 @@ class Qwoo_Platform_Dashboard {
                 'image'    => $product ? self::image_url( $product->get_image_id(), 'woocommerce_thumbnail' ) : '',
                 'product'  => $product ? ( $product->get_parent_id() ?: $product->get_id() ) : 0,
                 'meta'     => $meta,
+                // The shopper's answers to the product's questions (files open through order_field_file).
+                'item_id'  => (int) $item->get_id(),
+                'fields'   => Qwoo_Product_Fields::for_order_item( $item ),
             ];
         }
         $notes = [];
@@ -3427,6 +3438,16 @@ class Qwoo_Platform_Dashboard {
             // The shipping card: send to a courier, label, tracking (Qwoo_Couriers).
             'shipping_info' => Qwoo_Couriers::order_view( $o ),
         ];
+    }
+
+    /** { id, item, field }: a file the shopper added to an order line, for the owner only: { name, mime, data (base64) }. */
+    private static function action_order_field_file( array $params ) {
+        $order = self::find_order( $params['id'] ?? 0 );
+        if ( is_wp_error( $order ) ) {
+            return $order;
+        }
+        $file = Qwoo_Product_Fields::order_file( $order, absint( $params['item'] ?? 0 ), (string) ( $params['field'] ?? '' ) );
+        return is_wp_error( $file ) ? self::bad( $file->get_error_message() ) : $file;
     }
 
     /* ---------------- storefront address ---------------- */
@@ -3559,7 +3580,7 @@ class Qwoo_Platform_Dashboard {
             array_splice( $images, min( $video['position'], count( $images ) ), 0, [ [ 'id' => $video['id'], 'url' => $video['src'], 'kind' => 'video' ] ] );
         }
         $description = (string) $p->get_description();
-        return self::product_summary( $p ) + self::product_options( $p ) + [ 'details' => self::product_details( $p ) ] + self::sale_dates_of( $p ) + Qwoo_Product_Extras::for_editor( $p ) + [
+        return self::product_summary( $p ) + self::product_options( $p ) + [ 'details' => self::product_details( $p ) ] + self::sale_dates_of( $p ) + Qwoo_Product_Extras::for_editor( $p ) + Qwoo_Product_Fields::for_editor( $p ) + [
             'editable'     => $p->is_type( self::EDITABLE_TYPES ),
             // A gift card's settings, rules and cards sold; null for other products.
             'giftcard'     => Qwoo_Gift_Cards::for_editor( $p ),

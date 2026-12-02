@@ -512,6 +512,10 @@ class Qwoo_Store_Package {
         ];
         $thumb = (int) get_term_meta( $t->term_id, 'thumbnail_id', true );
         if ( $thumb ) $item['image'] = self::image( $thumb );
+        if ( $t->taxonomy === 'product_cat' && class_exists( 'Qwoo_Product_Fields' ) ) {
+            $fields = Qwoo_Product_Fields::category_fields( (int) $t->term_id );
+            if ( $fields ) $item['custom_fields'] = $fields;
+        }
         return $item;
     }
 
@@ -585,6 +589,8 @@ class Qwoo_Store_Package {
                 'image' => self::image( $p->get_image_id( 'edit' ) ), 'gallery' => $gallery,
                 'seo' => self::seo( $id, 'post' ), 'i18n' => Qwoo_Translations::get( $id ),
                 'faq' => Qwoo_Product_Extras::faq( $id ),
+                // Questions for the shopper (Qwoo_Product_Fields), with the category ones it turned off.
+                'custom_fields' => class_exists( 'Qwoo_Product_Fields' ) ? Qwoo_Product_Fields::export_product( $id ) : null,
                 'media_order' => $order ? array_values( array_filter( array_map( [ __CLASS__, 'image' ], $order ) ) ) : [],
             ] + self::stock_fields( $p );
             if ( class_exists( 'Qwoo_Gift_Cards' ) && Qwoo_Gift_Cards::is_gift( $p ) ) {

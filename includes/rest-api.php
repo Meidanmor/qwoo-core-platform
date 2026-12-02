@@ -230,6 +230,8 @@ function store_api_get_my_orders() {
               'thumbnail' => $thumbnailID ? wp_get_attachment_image_src( $thumbnailID, 'thumbnail' )[0] ?? '' : '',
               'quantity' => $item->get_quantity(),
               'total' => $item->get_total(),
+              // The shopper's answers to the product's questions (Qwoo_Product_Fields): [{ label, value }].
+              'answers' => class_exists('Qwoo_Product_Fields') ? array_map(static fn($a) => ['label' => $a['label'], 'value' => $a['value']], Qwoo_Product_Fields::for_order_item($item)) : [],
           ];
       }, $order->get_items())
     ];
