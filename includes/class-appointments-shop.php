@@ -133,6 +133,8 @@ class Qwoo_Appointments_Shop {
             // Phase 6a: the waitlist and the packages customers can buy here (through the cart).
             'waitlist' => [ 'on' => $settings['waitlist']['on'], 'mode' => $settings['waitlist']['mode'] ],
             'packages' => array_values( array_map( static fn( $p ) => Qwoo_Appointments::public_package( $p ) + [ 'buy' => (bool) Qwoo_Appointments::package_product( (int) $p['id'] ) ], Qwoo_Appointments::packages( true ) ) ),
+            // Any active package (also the ones only the owner sells): without one, the booking form hides "Have a package code?".
+            'pass_codes' => (bool) array_filter( Qwoo_Appointments::packages(), static fn( $p ) => ( $p['status'] ?? '' ) === 'active' ),
             // Phase 6b: ask for a birthday / "send me news" at booking.
             'care' => [ 'birthday' => $settings['care']['birthday']['on'] && $settings['care']['birthday']['ask'], 'consent' => $settings['care']['birthday']['on'] || $settings['care']['winback']['on'] ],
         ] );

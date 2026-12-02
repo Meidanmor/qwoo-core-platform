@@ -52,7 +52,7 @@ class Openly_Bk {
     // Phase 6b: forms, come-back messages, no-shows, Book links (trait-openly-bk-care.php).
     use Openly_Bk_Care;
 
-    const VERSION     = '1.2.0';
+    const VERSION     = '1.2.1';
     const BUSY_TTL    = 120;
     const UNIT        = 300; // 5 minutes
     const PAY         = [ 'free', 'full', 'deposit', 'there' ];
@@ -175,7 +175,22 @@ class Openly_Bk {
 
     /** The business's time zone, and a date in it. */
     private static function tz(): DateTimeZone { return self::port()->profile( 'tz' ); }
-    private static function fmt( string $format, int $ts, ?DateTimeZone $zone = null ): string { return (string) wp_date( $format, $ts, $zone ?: self::tz() ); }
+    private static function fmt( string $format, int $ts, ?DateTimeZone $zone = null ): string {
+        $out = (string) wp_date( $format, $ts, $zone ?: self::tz() );
+        // A Hebrew business on a site whose own language is English (the platform): WordPress gives English day and month
+        // names ("Thursday, 3 December" inside a Hebrew email). Same words as WordPress's he_IL.
+        return self::port()->profile( 'lang' ) === 'he' && preg_match( '/[A-Za-z]/', $out ) ? strtr( $out, self::HE_DATE_WORDS ) : $out;
+    }
+
+    private const HE_DATE_WORDS = [
+        'Sunday' => 'יום ראשון', 'Monday' => 'יום שני', 'Tuesday' => 'יום שלישי', 'Wednesday' => 'יום רביעי', 'Thursday' => 'יום חמישי',
+        'Friday' => 'יום שישי', 'Saturday' => 'שבת', 'January' => 'ינואר', 'February' => 'פברואר', 'March' => 'מרץ', 'April' => 'אפריל',
+        'May' => 'מאי', 'June' => 'יוני', 'July' => 'יולי', 'August' => 'אוגוסט', 'September' => 'ספטמבר', 'October' => 'אוקטובר',
+        'November' => 'נובמבר', 'December' => 'דצמבר',
+        'Sun' => 'יום א׳', 'Mon' => 'יום ב׳', 'Tue' => 'יום ג׳', 'Wed' => 'יום ד׳', 'Thu' => 'יום ה׳', 'Fri' => 'יום ו׳', 'Sat' => 'שבת',
+        'Jan' => 'ינו׳', 'Feb' => 'פבר׳', 'Mar' => 'מרץ', 'Apr' => 'אפר׳', 'Jun' => 'יוני', 'Jul' => 'יולי', 'Aug' => 'אוג׳', 'Sep' => 'ספט׳',
+        'Oct' => 'אוק׳', 'Nov' => 'נוב׳', 'Dec' => 'דצמ׳',
+    ];
 
     /** The settings as saved (before cleaning). */
     private static function raw(): array {
@@ -1874,6 +1889,8 @@ class Openly_Bk {
             'booking_time'   => self::fmt( 'H:i', $ts ),
             'booking_place'  => (string) $b['place'],
             'customer_name'  => (string) $b['name'],
+            'customer_phone' => (string) ( $b['phone'] ?? '' ),
+            'customer_email' => (string) ( $b['email'] ?? '' ),
             'booking_url'    => self::manage_url( $b ),
             'calendar_url'   => self::google_link( $b ),
             'owner_url'      => self::owner_link( (int) $b['id'] ),
