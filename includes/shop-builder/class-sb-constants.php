@@ -3419,6 +3419,38 @@ abstract class Shop_Builder_Constants {
                     ],
             ],
 
+            // How to reach the business (2026-12-02, Openly Bookings phase 2): address with an "Open in Maps" link,
+            // phone, WhatsApp, email and opening hours. Each row shows only when it has a value. Rendered by ContactCardBlock.vue.
+            'contact_card' => [
+                    'label'    => 'Contact Card',
+                    'category' => 'trust',
+                    'icon'     => 'phone',
+                    'summary'  => 'title',
+                    'fields'   => [
+                            'title'    => [ 'type' => 'text', 'label' => 'Title', 'tab' => 'content', 'default' => '', 'placeholder' => 'Visit us' ],
+                            'address'  => [ 'type' => 'text', 'label' => 'Address', 'tab' => 'content', 'default' => '', 'placeholder' => '12 Main St, Tel Aviv' ],
+                            'map_link' => [ 'type' => 'toggle', 'label' => 'Open in Maps link', 'tab' => 'content', 'default' => true,
+                                    'help' => 'Opens the address in the visitor\'s maps app.' ],
+                            'phone'    => [ 'type' => 'text', 'label' => 'Phone', 'tab' => 'content', 'default' => '', 'placeholder' => '050-1234567' ],
+                            'whatsapp' => [ 'type' => 'text', 'label' => 'WhatsApp', 'tab' => 'content', 'default' => '', 'placeholder' => '972501234567',
+                                    'help' => 'The number with its country code. Opens a WhatsApp chat.' ],
+                            'email'    => [ 'type' => 'email', 'label' => 'Email', 'tab' => 'content', 'default' => '' ],
+                            'hours'    => [ 'type' => 'textarea', 'label' => 'Opening Hours', 'tab' => 'content', 'default' => '', 'placeholder' => "Sun-Thu 9:00-19:00\nFri 9:00-13:00",
+                                    'help' => 'One line for each row.' ],
+                            'layout'    => [ 'type' => 'select', 'label' => 'Layout', 'tab' => 'content', 'responsive' => true, 'default' => 'list',
+                                    'options' => [ 'list' => 'One under the other', 'columns' => 'Side by side' ] ],
+                            'alignment' => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'content', 'responsive' => true,
+                                    'options' => self::ALIGN_OPTIONS, 'default' => 'default' ],
+                            'show_icons' => [ 'type' => 'toggle', 'label' => 'Show icons', 'tab' => 'style', 'group' => 'Icons', 'default' => true ],
+                            'icon_color' => [ 'type' => 'color', 'label' => 'Icon Color', 'tab' => 'style', 'group' => 'Icons', 'default' => 'global:secondary', 'show_if' => [ 'show_icons' => true ] ],
+                            'card'       => [ 'type' => 'toggle', 'label' => 'In a card', 'tab' => 'style', 'group' => 'Card', 'default' => false ],
+                            'card_bg'    => [ 'type' => 'color', 'label' => 'Card Background', 'tab' => 'style', 'group' => 'Card', 'show_if' => [ 'card' => true ] ],
+                            'gap'        => [ 'type' => 'length', 'label' => 'Space Between Rows', 'tab' => 'style', 'responsive' => true, 'placeholder' => '12px' ],
+                            'ts:title' => [ 'type' => 'text_style', 'label' => 'Title', 'default_font' => 'headings' ],
+                            'ts:text'  => [ 'type' => 'text_style', 'label' => 'Text' ],
+                    ],
+            ],
+
             'social_links' => [
                     'label'    => 'Social Links',
                     'category' => 'trust',
