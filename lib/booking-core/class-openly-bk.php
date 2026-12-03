@@ -52,7 +52,7 @@ class Openly_Bk {
     // Phase 6b: forms, come-back messages, no-shows, Book links (trait-openly-bk-care.php).
     use Openly_Bk_Care;
 
-    const VERSION     = '1.3.0';
+    const VERSION     = '1.4.0';
     const BUSY_TTL    = 120;
     const UNIT        = 300; // 5 minutes
     const PAY         = [ 'free', 'full', 'deposit', 'there' ];
@@ -264,7 +264,17 @@ class Openly_Bk {
         ];
     }
 
-    /** Up to 30 { id, name, text }: texts with {first_name} {name} {service} {date} {time} {staff} {store} {link}. */
+    /** When a message is useful: before the visit, on its day, after it, any time (the send panel puts the fitting ones first). */
+    const QUICK_MOMENTS = [ 'before', 'day', 'after', 'any' ];
+
+    /** The starting messages' ids and when each is useful (saved lists from before 1.4.0 have no moment). */
+    const QUICK_DEFAULTS = [ 'mremind' => 'before', 'mlate1' => 'day', 'mway1' => 'before', 'mthank1' => 'after', 'mgap1' => 'any' ];
+
+    /**
+     * Up to 30 { id, name, text, moment, on }: texts with {first_name} {name} {service} {date} {time} {staff} {store}
+     * {link} (the booking) {page} (the booking page). moment: before | day | after | any (a starting message's own when
+     * missing, else any); on: offered in the send panel (missing = true; off keeps it).
+     */
     public static function clean_quick( $list ): array {
         $out = [];
         foreach ( array_slice( is_array( $list ) ? $list : [], 0, 30 ) as $q ) {
@@ -272,8 +282,16 @@ class Openly_Bk {
             $name = mb_substr( sanitize_text_field( (string) ( $q['name'] ?? '' ) ), 0, 60 );
             $text = mb_substr( sanitize_textarea_field( (string) ( $q['text'] ?? '' ) ), 0, 1000 );
             if ( $name === '' || $text === '' ) continue;
-            $id    = (string) ( $q['id'] ?? '' );
-            $out[] = [ 'id' => preg_match( '/^m[a-z0-9]{4,12}$/', $id ) ? $id : 'm' . substr( md5( $name . $text . count( $out ) ), 0, 8 ), 'name' => $name, 'text' => $text ];
+            $id     = (string) ( $q['id'] ?? '' );
+            $id     = preg_match( '/^m[a-z0-9]{4,12}$/', $id ) ? $id : 'm' . substr( md5( $name . $text . count( $out ) ), 0, 8 );
+            $moment = (string) ( $q['moment'] ?? '' );
+            $out[]  = [
+                'id'     => $id,
+                'name'   => $name,
+                'text'   => $text,
+                'moment' => in_array( $moment, self::QUICK_MOMENTS, true ) ? $moment : ( self::QUICK_DEFAULTS[ $id ] ?? 'any' ),
+                'on'     => ! array_key_exists( 'on', $q ) || ! empty( $q['on'] ),
+            ];
         }
         return $out;
     }
@@ -377,12 +395,29 @@ class Openly_Bk {
             : self::l( 'Your booking is cancelled. To book another time: {shop}', 'התור שלך בוטל. לקביעת זמן אחר: {shop}' ), [ '{first_name}' => $fill['first_name'], '{date}' => $fill['date'], '{time}' => $fill['time'], '{shop}' => self::front() . '/' ] ) ];
     }
 
-    /** Starting messages, until the owner saves their own list. */
-    private static function default_quick(): array {
-        return [
-            [ 'id' => 'mlate1', 'name' => self::l( 'Running late', 'מתעכב/ת' ), 'text' => self::l( 'Hi {first_name}, I\'m running about 15 minutes late for your {service} at {time}. Sorry, see you soon!', 'היי {first_name}, אני מתעכב/ת בערך ב־15 דקות לתור שלך ל{service} בשעה {time}. סליחה, נתראה בקרוב!' ) ],
-            [ 'id' => 'mremind', 'name' => self::l( 'See you soon', 'נתראה בקרוב' ), 'text' => self::l( 'Hi {first_name}, just a reminder: {service} at {store} on {date} at {time}. Details: {link}', 'היי {first_name}, רק מזכירים: {service} ב{store} ב{date} בשעה {time}. פרטים: {link}' ) ],
+    /**
+     * Starting messages (1.4.0: five, all on, no "מתעכב/ת" slashes), until the owner saves their own list. "How to get
+     * here" carries the business's address (Business details / the store address) and falls back to the booking link.
+     */
+    public static function default_quick(): array {
+        $addr = trim( (string) self::port()->profile( 'address' ) );
+        $way  = $addr !== ''
+            ? self::l( "Hi {first_name}, see you on {date} at {time}.\nThe address: ", "היי {first_name}, מחכים לך ב{date} בשעה {time}.\nהכתובת: " ) . $addr . '.'
+            : self::l( 'Hi {first_name}, see you on {date} at {time}. How to find us: {link}', 'היי {first_name}, מחכים לך ב{date} בשעה {time}. איך מגיעים: {link}' );
+        $list = [
+            [ 'id' => 'mremind', 'name' => self::l( 'See you soon', 'נתראה בקרוב' ), 'text' => self::l( 'Hi {first_name}, just a reminder: {service} at {store} on {date} at {time}. All the details: {link}', 'היי {first_name}, רק מזכירים: {service} ב{store} ב{date} בשעה {time}. כל הפרטים כאן: {link}' ) ],
+            [ 'id' => 'mlate1', 'name' => self::l( 'Running a little late', 'מתעכבים קצת' ), 'text' => self::l( 'Hi {first_name}, we\'re running about 15 minutes late for your {service} at {time}. Sorry, see you soon!', 'היי {first_name}, יש לנו עיכוב קטן של בערך רבע שעה לתור שלך ל{service} בשעה {time}. סליחה, נתראה בקרוב!' ) ],
+            [ 'id' => 'mway1', 'name' => self::l( 'How to get here', 'איך מגיעים' ), 'text' => $way ],
+            [ 'id' => 'mthank1', 'name' => self::l( 'Thanks for coming', 'תודה שבאת' ), 'text' => self::l( 'Thank you {first_name}, it was lovely! Whenever you\'d like to book the next one: {page}', 'תודה {first_name}, היה כיף! כשנוח לך לקבוע את הפעם הבאה: {page}' ) ],
+            [ 'id' => 'mgap1', 'name' => self::l( 'A spot opened up', 'התפנה מקום' ), 'text' => self::l( 'Hi {first_name}, a spot opened up for {service} on {date} at {time}. Want it? You can book here: {page}', 'היי {first_name}, התפנה מקום ל{service} ב{date} בשעה {time}. רוצה אותו? אפשר לקבוע כאן: {page}' ) ],
         ];
+        return array_map( static fn( $q ) => $q + [ 'moment' => self::QUICK_DEFAULTS[ $q['id'] ], 'on' => true ], $list );
+    }
+
+    /** The booking page's address ({page} in the WhatsApp messages): the page with the Booking block (Settings → Waitlist), "/" on a bookings business. */
+    public static function page_url(): string {
+        $path = (string) ( self::settings()['waitlist']['path'] ?? '/' );
+        return self::front() . ( $path === '' ? '/' : $path );
     }
 
     private static function feed_key( array $s ): string {
@@ -2215,6 +2250,9 @@ class Openly_Bk {
             'currency'  => self::port()->profile( 'currency' ),
             'country'   => (string) self::port()->profile( 'country' ),
             'address'   => (string) self::port()->profile( 'address' ),
+            // 1.4.0: the WhatsApp messages screen (back to the original wording) and {page}.
+            'quick_defaults' => $only ? [] : self::default_quick(),
+            'page_url'  => self::page_url(),
             'counts'    => [
                 'today'    => $count( "status IN ('confirmed','pending') AND start_utc >= %s AND start_utc < %s", self::sql_time( strtotime( 'today', time() ) ), self::sql_time( strtotime( 'tomorrow', time() ) ) ),
                 'week'     => $count( "status IN ('confirmed','pending') AND start_utc >= %s AND start_utc < %s", $now, $week ),
