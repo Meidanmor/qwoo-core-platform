@@ -25,6 +25,24 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 // requests only (reads can stay nonce-free).
 //add_filter( 'woocommerce_store_api_disable_nonce_check', '__return_true' );
 
+// ── 2a. Once per store (2026-12-04): turn the block on ──
+//
+// The platform's setup wrote block_frontend = false into a fresh install's
+// settings, so every platform store's WordPress pages were open in a browser
+// (the owner found it). Everything a store serves on purpose (Inbox pages,
+// unsubscribe, product feed, booking .ics, payment callbacks) is REST or
+// ?wc-api=, which the block below never touches. Runs once per site.
+add_action( 'init', function () {
+    if ( get_option( 'qwoo_front_block_v1' ) ) {
+        return;
+    }
+    $settings = get_option( 'qwoo_technical_settings', [] );
+    $settings = is_array( $settings ) ? $settings : [];
+    $settings['block_frontend'] = true;
+    update_option( 'qwoo_technical_settings', $settings );
+    update_option( 'qwoo_front_block_v1', 1, true );
+}, 1 );
+
 // ── 2. Headless mode: block direct WordPress frontend access ──
 add_action( 'template_redirect', function () {
     // Only ever touches classic theme-rendered frontend pages — never
