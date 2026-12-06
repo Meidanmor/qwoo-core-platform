@@ -39,7 +39,7 @@ trait SB_Popups {
             $legacy_code = sanitize_text_field( (string) ( $popup['settings']['coupon_code'] ?? '' ) );
             if ( $legacy_code && ! $this->has_personalized_offer( $sections ) ) {
                 $offer = [ 'id' => self::new_id( 'blk' ), 'type' => 'personalized_offer', 'enabled' => true, 'style' => [],
-                    'data' => [ 'title' => 'A special offer for you', 'coupon_code' => mb_substr( $legacy_code, 0, 50 ), 'button_label' => 'Copy code' ] ];
+                    'data' => [ 'title' => Qwoo_I18n::t( 'A special offer for you' ), 'coupon_code' => mb_substr( $legacy_code, 0, 50 ), 'button_label' => Qwoo_I18n::t( 'Copy code' ) ] ];
                 if ( ! empty( $sections[0]['blocks'] ) && is_array( $sections[0]['blocks'] ) ) $sections[0]['blocks'][] = $offer;
                 else $sections[] = [ 'id' => self::new_id( 'sec' ), 'enabled' => true, 'style' => [], 'blocks' => [ $offer ] ];
             }

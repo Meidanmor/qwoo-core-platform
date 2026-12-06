@@ -116,6 +116,20 @@ class Qwoo_I18n {
     }
 
     const HE = [
+        // Store builder block text defaults (filled in when a block has none; 2026-12-06: the Coupon block's
+        // title and buttons showed in English on Hebrew stores).
+        'Copy code' => 'העתקת קוד',
+        'Apply to my cart' => 'להפעיל בעגלה שלי',
+        'A special offer for you' => 'הצעה מיוחדת בשבילך',
+        'Book a time' => 'קביעת תור',
+        'Book' => 'קביעת תור',
+        'Reviews' => 'ביקורות',
+        'Book now' => 'לקביעת תור',
+        'Services and prices' => 'טיפולים ומחירים',
+        'Opening hours' => 'שעות פתיחה',
+        'Cancellations' => 'ביטולים',
+        'Our team' => 'הצוות שלנו',
+        'Search…' => 'חיפוש…',
         // Answers to the storefront.
         'Authentication required.'                                                                  => 'צריך להתחבר.',
         'Choose from 1 to 5 stars.'                                                                 => 'יש לבחור בין כוכב אחד לחמישה.',
