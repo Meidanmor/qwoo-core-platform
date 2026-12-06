@@ -1049,6 +1049,8 @@ trait Qwoo_Platform_Migration {
             return $data;
         }
         foreach ( (array) ( $data['items'] ?? [] ) as $a ) {
+            // A template in another language: its copy in this store's language becomes the name (mig_lang_item).
+            if ( self::mig_is_package() && is_array( $a ) ) $a = self::mig_lang_item( 'term', $a );
             $slug = wc_sanitize_taxonomy_name( (string) ( $a['slug'] ?? '' ) );
             $name = self::mig_text( $a['name'] ?? $slug, 100 );
             if ( $slug === '' || strlen( $slug ) > 28 ) {
@@ -1073,15 +1075,37 @@ trait Qwoo_Platform_Migration {
                 $state = 'created';
             }
             self::mig_attribute_taxonomy( $slug );
+            if ( self::mig_is_package() && is_array( $a['i18n'] ?? null ) ) {
+                self::mig_attr_names( (int) wc_attribute_taxonomy_id_by_name( $slug ), $a['i18n'] );
+            }
             foreach ( (array) ( $a['terms'] ?? [] ) as $t ) {
+                if ( self::mig_is_package() && is_array( $t ) ) $t = self::mig_lang_item( 'term', $t );
                 $id = self::mig_attribute_term( 'pa_' . $slug, (string) ( $t['slug'] ?? '' ), (string) ( $t['name'] ?? '' ) );
                 if ( $id && isset( $t['order'] ) ) {
                     update_term_meta( $id, 'order', (int) $t['order'] );
+                }
+                if ( $id && self::mig_is_package() && is_array( $t['i18n'] ?? null ) ) {
+                    self::mig_save_i18n( 'term', $id, $t['i18n'], true );
                 }
             }
             self::mig_count( 'attributes', $state );
         }
         return true;
+    }
+
+    /** An option's names in other languages from a store file ({ lang: { name } }, any known language). */
+    private static function mig_attr_names( $id, array $input ) {
+        if ( ! $id ) return;
+        $names = [];
+        foreach ( $input as $lang => $v ) {
+            $name = is_array( $v ) ? ( $v['name'] ?? '' ) : '';
+            $name = is_scalar( $name ) ? mb_substr( trim( sanitize_text_field( (string) $name ) ), 0, 50 ) : '';
+            if ( is_string( $lang ) && isset( Qwoo_Store_Language::LANGS[ $lang ] ) && $name !== '' ) $names[ $lang ] = $name;
+        }
+        $all = get_option( Qwoo_Translations::ATTR_OPTION, [] );
+        $all = is_array( $all ) ? $all : [];
+        if ( $names ) $all[ $id ] = $names; else unset( $all[ $id ] );
+        update_option( Qwoo_Translations::ATTR_OPTION, $all, false );
     }
 
     /** WooCommerce registers attribute taxonomies on load: one made in this request needs it now. */

@@ -62,9 +62,9 @@ trait Qwoo_Platform_Attributes {
     }
 
     /**
-     * { id, fields: { name, values: [ { id (0 = new), name } ] in order } }.
+     * { id, fields: { name, translations?: { lang: { name } }, values: [ { id (0 = new), name, translations?: { lang: { name } } } ] in order } }.
      * Values left out are deleted, unless a product uses them as an option
-     * (they make its variants): then nothing changes.
+     * (they make its variants): then nothing changes. Translations not sent stay as they are.
      */
     private static function action_attribute_save( array $params ) {
         $a = self::find_attribute( $params['id'] ?? 0 );
@@ -110,7 +110,7 @@ trait Qwoo_Platform_Attributes {
                 return self::bad( "\"$value\" is there twice." );
             }
             $seen[ $lower ] = true;
-            $values[]       = [ 'id' => $id, 'name' => $value ];
+            $values[]       = [ 'id' => $id, 'name' => $value, 'translations' => is_array( $v['translations'] ?? null ) ? $v['translations'] : null ];
         }
         $gone = array_diff( array_keys( $existing ), array_column( $values, 'id' ) );
         foreach ( $gone as $id ) {
@@ -151,6 +151,12 @@ trait Qwoo_Platform_Attributes {
                 }
             }
             update_term_meta( $term_id, 'order', $order );
+            if ( $v['translations'] !== null ) {
+                Qwoo_Translations::save_value( $term_id, $v['translations'] );
+            }
+        }
+        if ( is_array( $f['translations'] ?? null ) ) {
+            Qwoo_Translations::save_attr_names( (int) $a->id, $f['translations'] );
         }
         delete_transient( 'wc_attribute_taxonomies' );
         WC_Cache_Helper::invalidate_cache_group( 'woocommerce-attributes' );
@@ -183,6 +189,7 @@ trait Qwoo_Platform_Attributes {
                 $product->save();
             }
         }
+        Qwoo_Translations::forget_attr( (int) $a->id );
         return [ 'deleted' => (int) $a->id ];
     }
 
@@ -201,14 +208,18 @@ trait Qwoo_Platform_Attributes {
         $counts   = self::attr_value_counts( $taxonomy );
         foreach ( self::attr_terms( $taxonomy ) as $term ) {
             $values[] = [
-                'id'       => (int) $term->term_id,
-                'name'     => html_entity_decode( $term->name, ENT_QUOTES ),
-                'products' => $counts[ (int) $term->term_id ] ?? 0,
+                'id'           => (int) $term->term_id,
+                'name'         => html_entity_decode( $term->name, ENT_QUOTES ),
+                'products'     => $counts[ (int) $term->term_id ] ?? 0,
+                'translations' => Qwoo_Translations::value_for_dashboard( (int) $term->term_id ),
             ];
         }
         return [
-            'id'       => (int) $a->id,
-            'name'     => html_entity_decode( $a->name, ENT_QUOTES ),
+            'id'           => (int) $a->id,
+            'name'         => html_entity_decode( $a->name, ENT_QUOTES ),
+            'translations' => Qwoo_Translations::attr_for_dashboard( (int) $a->id ),
+            // The store's extra languages, in order (empty: none, or not in the plan).
+            'languages'    => array_values( Qwoo_Store_Language::extra() ),
             'taxonomy' => $taxonomy,
             'values'   => $values,
             'products' => self::attr_product_count( $taxonomy ),

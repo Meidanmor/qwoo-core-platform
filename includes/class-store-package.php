@@ -491,7 +491,9 @@ class Qwoo_Store_Package {
             $items[]  = [
                 'id' => (int) $a->attribute_id, 'name' => (string) $a->attribute_label, 'slug' => (string) $a->attribute_name,
                 'type' => (string) $a->attribute_type, 'order_by' => (string) $a->attribute_orderby,
-                'terms' => is_wp_error( $terms ) ? [] : array_map( static fn( $t ) => [ 'id' => (int) $t->term_id, 'name' => $t->name, 'slug' => $t->slug, 'description' => $t->description, 'order' => (int) get_term_meta( $t->term_id, 'order', true ) ], $terms ),
+                // Names in the extra languages: the option's own ({ lang: { name } }) and each value's (term meta).
+                'i18n' => (object) array_map( static fn( $n ) => [ 'name' => (string) $n ], Qwoo_Translations::attr_names( (int) $a->attribute_id ) ),
+                'terms' => is_wp_error( $terms ) ? [] : array_map( static fn( $t ) => [ 'id' => (int) $t->term_id, 'name' => $t->name, 'slug' => $t->slug, 'description' => $t->description, 'order' => (int) get_term_meta( $t->term_id, 'order', true ), 'i18n' => (object) Qwoo_Translations::get( (int) $t->term_id, true ) ], $terms ),
             ];
         }
         self::put( 'attributes.json', [ 'items' => $items, 'next' => null ] );
