@@ -102,6 +102,8 @@ add_action( 'init', function() {
                     ?? (class_exists('Qwoo_Zero_Price') ? Qwoo_Zero_Price::for_storefront($product) : null);
                 // A sample product (the AI's prompt setup): the storefront shows a "Sample" badge and no Add to cart.
                 $extras['sample'] = class_exists('Qwoo_Sample_Products') && Qwoo_Sample_Products::is_sample($product);
+                // The product's 3D model (Qwoo_Model_3d): { url, poster } or null.
+                $extras['model_3d'] = class_exists('Qwoo_Model_3d') ? Qwoo_Model_3d::for_storefront($product) : null;
 
                 if (empty($terms) || is_wp_error($terms)) {
                     return ['default_category' => null, 'reviews' => $reviews, 'videos' => $videos, 'variation_prices' => $variation_prices] + $extras;
@@ -168,6 +170,12 @@ add_action( 'init', function() {
                         'sample' => [
                             'description' => 'A sample product (shown as an example, never sold).',
                             'type' => 'boolean',
+                            'context' => ['view', 'edit'],
+                            'readonly' => true,
+                        ],
+                        'model_3d' => [
+                            'description' => 'The product\'s 3D model: { url (.glb), poster (still picture, may be empty) }; null when it has none.',
+                            'type' => ['object', 'null'],
                             'context' => ['view', 'edit'],
                             'readonly' => true,
                         ],

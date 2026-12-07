@@ -66,6 +66,8 @@ class Qwoo_Platform_Dashboard {
         'product_get'     => 'action_product_get',
         'product_save'    => 'action_product_save',
         'product_quick'   => 'action_product_quick',
+        // A product's 3D model (Qwoo_Model_3d): set or removed on its own, right after the browser uploaded it.
+        'product_model_3d' => 'action_product_model_3d',
         'product_delete'  => 'action_product_delete',
         // Sample products (the AI's prompt setup): { dry: true } → { count }; {} → { deleted, pictures }.
         'samples_delete'  => 'action_samples_delete',
@@ -787,6 +789,20 @@ class Qwoo_Platform_Dashboard {
      * products. price is the regular price (not while a sale price is set);
      * quantity only when the product counts its stock. Answers the list row.
      */
+    /** { id, model_3d: { id, poster_id, made_by } | null }: a product's 3D model alone (Qwoo_Model_3d) → { model_3d }. */
+    private static function action_product_model_3d( array $params ) {
+        $product = self::find_product( $params['id'] ?? 0 );
+        if ( is_wp_error( $product ) ) {
+            return $product;
+        }
+        $ok = Qwoo_Model_3d::set( $product->get_id(), $params['model_3d'] ?? null );
+        if ( $ok !== true ) {
+            return self::bad( (string) $ok );
+        }
+        wc_delete_product_transients( $product->get_id() );
+        return [ 'model_3d' => Qwoo_Model_3d::get( $product->get_id() ) ];
+    }
+
     private static function action_product_quick( array $params ) {
         $product = self::find_product( $params['id'] ?? 0 );
         if ( is_wp_error( $product ) ) {
@@ -954,6 +970,8 @@ class Qwoo_Platform_Dashboard {
         Qwoo_Product_Extras::save( $product, $f );
         // Questions for the shopper (only when sent; Qwoo_Product_Fields).
         Qwoo_Product_Fields::save_product( $product, $f );
+        // Its 3D model (only when sent; Qwoo_Model_3d).
+        Qwoo_Model_3d::save( $product, $f );
         // A sample product (the AI's prompt setup): only when sent.
         if ( array_key_exists( 'sample', $f ) ) {
             Qwoo_Sample_Products::set( $product->get_id(), filter_var( $f['sample'], FILTER_VALIDATE_BOOLEAN ) );
@@ -3583,7 +3601,7 @@ class Qwoo_Platform_Dashboard {
             array_splice( $images, min( $video['position'], count( $images ) ), 0, [ [ 'id' => $video['id'], 'url' => $video['src'], 'kind' => 'video' ] ] );
         }
         $description = (string) $p->get_description();
-        return self::product_summary( $p ) + self::product_options( $p ) + [ 'details' => self::product_details( $p ) ] + self::sale_dates_of( $p ) + Qwoo_Product_Extras::for_editor( $p ) + Qwoo_Product_Fields::for_editor( $p ) + [
+        return self::product_summary( $p ) + self::product_options( $p ) + [ 'details' => self::product_details( $p ) ] + self::sale_dates_of( $p ) + Qwoo_Product_Extras::for_editor( $p ) + Qwoo_Product_Fields::for_editor( $p ) + Qwoo_Model_3d::for_editor( $p ) + [
             'editable'     => $p->is_type( self::EDITABLE_TYPES ),
             // A gift card's settings, rules and cards sold; null for other products.
             'giftcard'     => Qwoo_Gift_Cards::for_editor( $p ),

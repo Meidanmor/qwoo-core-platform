@@ -593,6 +593,8 @@ class Qwoo_Store_Package {
                 'faq' => Qwoo_Product_Extras::faq( $id ),
                 // Questions for the shopper (Qwoo_Product_Fields), with the category ones it turned off.
                 'custom_fields' => class_exists( 'Qwoo_Product_Fields' ) ? Qwoo_Product_Fields::export_product( $id ) : null,
+                // Its 3D model (Qwoo_Model_3d): the .glb and its poster ride along as media.
+                'model_3d' => class_exists( 'Qwoo_Model_3d' ) ? Qwoo_Model_3d::export_product( $id, static fn( $m ) => self::image( $m ) ) : null,
                 'media_order' => $order ? array_values( array_filter( array_map( [ __CLASS__, 'image' ], $order ) ) ) : [],
             ] + self::stock_fields( $p );
             if ( class_exists( 'Qwoo_Gift_Cards' ) && Qwoo_Gift_Cards::is_gift( $p ) ) {
@@ -797,7 +799,7 @@ class Qwoo_Store_Package {
             $path = (string) get_attached_file( $id );
             $size = $path !== '' && is_file( $path ) ? (int) filesize( $path ) : 0;
             $ext  = strtolower( pathinfo( $path, PATHINFO_EXTENSION ) );
-            if ( $size > 0 && $size <= self::MAX_MEDIA && preg_match( '/^(jpe?g|png|webp|gif|svg|mp4|webm)$/', $ext ) ) {
+            if ( $size > 0 && $size <= self::MAX_MEDIA && preg_match( '/^(jpe?g|png|webp|gif|svg|mp4|webm|glb)$/', $ext ) ) {
                 $file = 'media/' . $id . '.' . $ext;
                 wp_mkdir_p( self::staging() . '/media' );
                 if ( ! copy( $path, self::staging() . '/' . $file ) ) {
@@ -1003,7 +1005,7 @@ class Qwoo_Store_Package {
             for ( $i = 0; $i < $zip->numFiles; $i++ ) {
                 $stat = $zip->statIndex( $i );
                 $name = (string) ( $stat['name'] ?? '' );
-                if ( ! preg_match( '#^(manifest|builder|settings|attributes|media|appointments|marketing)\.json$|^data/[a-z_]{3,20}/\d{4}\.json$|^media/\d{1,12}\.(jpe?g|png|webp|gif|svg|mp4|webm)$#', $name ) ) {
+                if ( ! preg_match( '#^(manifest|builder|settings|attributes|media|appointments|marketing)\.json$|^data/[a-z_]{3,20}/\d{4}\.json$|^media/\d{1,12}\.(jpe?g|png|webp|gif|svg|mp4|webm|glb)$#', $name ) ) {
                     throw new RuntimeException( 'This isn\'t a Openly store file (it has other files in it).' );
                 }
                 $total += (int) $stat['size'];
@@ -1106,7 +1108,7 @@ class Qwoo_Store_Package {
         try {
             if ( $map === null ) $map = self::json( 'media.json' ) ?? [];
             $meta = $map[ (int) $old_id ] ?? $map[ (string) (int) $old_id ] ?? null;
-            if ( ! is_array( $meta ) || ! preg_match( '#^media/\d{1,12}\.(jpe?g|png|webp|gif|svg|mp4|webm)$#', (string) ( $meta['file'] ?? '' ) ) ) {
+            if ( ! is_array( $meta ) || ! preg_match( '#^media/\d{1,12}\.(jpe?g|png|webp|gif|svg|mp4|webm|glb)$#', (string) ( $meta['file'] ?? '' ) ) ) {
                 return null;
             }
             $stat = self::zip()->statName( $meta['file'] );

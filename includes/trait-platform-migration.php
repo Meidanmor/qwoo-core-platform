@@ -1243,6 +1243,12 @@ trait Qwoo_Platform_Migration {
             $faq ? update_post_meta( $id, Qwoo_Product_Extras::FAQ_META, $faq ) : delete_post_meta( $id, Qwoo_Product_Extras::FAQ_META );
             // Questions for the shopper (ids kept: the category ones it turned off point at them).
             if ( class_exists( 'Qwoo_Product_Fields' ) ) Qwoo_Product_Fields::import_product( $id, $p['custom_fields'] ?? null );
+            // Its 3D model (Qwoo_Model_3d): the .glb and poster come in as media first.
+            if ( class_exists( 'Qwoo_Model_3d' ) ) {
+                $m3d   = is_array( $p['model_3d'] ?? null ) ? $p['model_3d'] : [];
+                $model = ! empty( $m3d['model'] ) ? self::mig_image( $m3d['model'] ) : 0;
+                Qwoo_Model_3d::set( $id, $model ? [ 'id' => $model, 'poster_id' => ! empty( $m3d['poster'] ) ? self::mig_image( $m3d['poster'] ) : 0, 'made_by' => (string) ( $m3d['made_by'] ?? '' ) ] : null );
+            }
             // The gallery's order with its videos (photos stay WooCommerce's gallery).
             $order = array_values( array_filter( array_map( [ __CLASS__, 'mig_image' ], (array) ( $p['media_order'] ?? [] ) ) ) );
             $has_video = (bool) array_filter( $order, static fn( $m ) => strpos( (string) get_post_mime_type( $m ), 'video/' ) === 0 );

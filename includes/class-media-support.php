@@ -77,6 +77,8 @@ class Qwoo_Media_Support {
         'wav'  => [ 'audio/wav', 'audio', [ 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/vnd.wave' ], '' ],
         'ogg'  => [ 'audio/ogg', 'audio', [ 'audio/ogg', 'application/ogg', 'audio/x-ogg' ], '' ],
         'gif'  => [ 'image/gif', 'image', [ 'image/gif' ], '' ],
+        // A product's 3D model (Qwoo_Model_3d), shrunk in the owner's browser first. Container "glb": starts with "glTF".
+        'glb'  => [ 'model/gltf-binary', 'file', [ 'model/gltf-binary', 'application/octet-stream', 'model/gltf+binary' ], 'glb' ],
     ];
 
     /** Documents, archives and text files (what the Media screen's Files filter lists). */
@@ -95,7 +97,7 @@ class Qwoo_Media_Support {
     public static function check_file( $name, $bytes ) {
         $ext = strtolower( (string) pathinfo( (string) $name, PATHINFO_EXTENSION ) );
         if ( ! isset( self::FILE_TYPES[ $ext ] ) ) {
-            return 'This kind of file can\'t be uploaded. Use a PDF, ZIP, Word, Excel, PowerPoint, OpenDocument, CSV, TXT, RTF, MP3, M4A, WAV, OGG or GIF file.';
+            return 'This kind of file can\'t be uploaded. Use a PDF, ZIP, Word, Excel, PowerPoint, OpenDocument, CSV, TXT, RTF, MP3, M4A, WAV, OGG, GIF or GLB file.';
         }
         if ( ! class_exists( 'finfo' ) ) {
             return 'File uploads are not available on this server.';
@@ -105,7 +107,8 @@ class Qwoo_Media_Support {
         $head  = substr( (string) $bytes, 0, 8 );
         $ok    = in_array( $found, $real, true )
             && ( $box !== 'zip' || strpos( $head, "PK\x03\x04" ) === 0 || strpos( $head, "PK\x05\x06" ) === 0 )
-            && ( $box !== 'ole' || strpos( $head, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" ) === 0 );
+            && ( $box !== 'ole' || strpos( $head, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" ) === 0 )
+            && ( $box !== 'glb' || strpos( $head, 'glTF' ) === 0 );
         if ( ! $ok ) {
             return 'This file\'s content doesn\'t match its type. Save it again from the app that made it and try again.';
         }

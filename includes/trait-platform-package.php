@@ -252,7 +252,10 @@ trait Qwoo_Platform_Package {
             [ $bytes, $meta ] = $file;
             $params = [ 'data' => base64_encode( $bytes ), 'name' => sanitize_file_name( (string) ( $meta['name'] ?? '' ) ) ];
             unset( $bytes, $file );
-            $upload = strpos( (string) ( $meta['mime'] ?? '' ), 'video/' ) === 0 ? self::action_video_upload( $params ) : self::action_image_upload( $params );
+            // A 3D model (.glb, Qwoo_Model_3d) goes in through the file upload, with its ending.
+            $mime = (string) ( $meta['mime'] ?? '' );
+            if ( $mime === 'model/gltf-binary' ) $params['name'] = ( $params['name'] !== '' ? $params['name'] : 'model' ) . '.glb';
+            $upload = $mime === 'model/gltf-binary' ? self::action_file_upload( $params ) : ( strpos( $mime, 'video/' ) === 0 ? self::action_video_upload( $params ) : self::action_image_upload( $params ) );
             if ( is_wp_error( $upload ) ) {
                 self::mig_problem( 'A photo or video wasn\'t copied (' . $upload->get_error_message() . '): ' . sanitize_file_name( (string) ( $meta['name'] ?? '' ) ) );
                 return self::$mig_cache[ $key ] = 0;
