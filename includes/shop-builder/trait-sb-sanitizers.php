@@ -315,6 +315,40 @@ trait SB_Sanitizers {
                 $id = self::sanitize_attachment_id( $value );
                 return ( $id && strpos( (string) get_post_mime_type( $id ), 'video/' ) === 0 ) ? $id : 0;
 
+            // A 3D model (.glb) in Media (3D Model block).
+            case 'model':
+                $id = self::sanitize_attachment_id( $value );
+                return ( $id && self::is_model_attachment( $id ) ) ? $id : 0;
+
+            // A camera angle taken in the live preview (3D Model block): radians, metres, degrees. [] = none yet.
+            case 'model_view':
+                if ( ! is_array( $value ) || ! is_numeric( $value['theta'] ?? null ) || ! is_numeric( $value['phi'] ?? null ) || ! is_numeric( $value['radius'] ?? null ) ) return [];
+                $num = static function ( $v, $min, $max ) { return round( max( $min, min( $max, (float) $v ) ), 4 ); };
+                return [
+                        'theta'  => $num( $value['theta'], -100, 100 ),
+                        'phi'    => $num( $value['phi'], 0, M_PI ),
+                        'radius' => $num( $value['radius'], 0.0001, 100000 ),
+                        'tx'     => $num( $value['tx'] ?? 0, -100000, 100000 ),
+                        'ty'     => $num( $value['ty'] ?? 0, -100000, 100000 ),
+                        'tz'     => $num( $value['tz'] ?? 0, -100000, 100000 ),
+                        'fov'    => $num( $value['fov'] ?? 30, 4, 120 ),
+                ];
+
+            // A point on the model tapped in the live preview: position and surface direction. [] = none yet.
+            case 'model_spot':
+                $vec = static function ( $v ) {
+                    if ( ! is_array( $v ) || count( $v ) !== 3 ) return null;
+                    $out = [];
+                    foreach ( array_values( $v ) as $n ) {
+                        if ( ! is_numeric( $n ) ) return null;
+                        $out[] = round( max( -100000, min( 100000, (float) $n ) ), 5 );
+                    }
+                    return $out;
+                };
+                $p = is_array( $value ) ? $vec( $value['p'] ?? null ) : null;
+                if ( ! $p ) return [];
+                return [ 'p' => $p, 'n' => $vec( $value['n'] ?? null ) ?: [ 0, 1, 0 ] ];
+
             case 'datetime':
                 // <input type="datetime-local"> value, in the store's timezone.
                 $value = is_scalar( $value ) ? trim( (string) $value ) : '';
@@ -356,6 +390,13 @@ trait SB_Sanitizers {
 
         // Unknown type — never pass raw input through.
         return '';
+    }
+
+    /** A .glb in Media: its type, or its file name when the server saw it as plain binary. */
+    private static function is_model_attachment( $id ) {
+        $mime = (string) get_post_mime_type( $id );
+        if ( $mime === 'model/gltf-binary' ) return true;
+        return in_array( $mime, [ 'application/octet-stream', '' ], true ) && preg_match( '/\.glb$/i', (string) get_attached_file( $id ) );
     }
 
     private static function sanitize_attachment_id( $value ) {
@@ -684,7 +725,7 @@ trait SB_Sanitizers {
                 continue;
             }
 
-            if ( $type === 'image' || $type === 'video' ) {
+            if ( $type === 'image' || $type === 'video' || $type === 'model' ) {
                 $value = $value ? $image_cb( (int) $value ) : null;
             }
 

@@ -1020,7 +1020,7 @@ trait SB_Template_Import {
                 $tablet      = self::payload_to_id( $value['tablet'] ?? null, $map );
                 $mobile      = self::payload_to_id( $value['mobile'] ?? null, $map );
                 $out[ $key ] = [ 'desktop' => $desktop, 'tablet' => $tablet === $desktop ? '' : $tablet, 'mobile' => $mobile === ( $tablet ?: $desktop ) ? '' : $mobile ];
-            } elseif ( $type === 'image' || $type === 'video' ) {
+            } elseif ( $type === 'image' || $type === 'video' || $type === 'model' ) {
                 $out[ $key ] = self::is_device_map( $value ) && ! self::is_media_payload( $value )
                     ? array_map( static function ( $v ) use ( $map ) { return self::payload_to_id( $v, $map ); }, $value )
                     : self::payload_to_id( $value, $map );

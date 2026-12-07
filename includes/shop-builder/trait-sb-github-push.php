@@ -50,10 +50,10 @@ trait SB_Github_Push {
         return function ( $attachment_id ) use ( &$batch, $label, &$path_to_label, &$kept_paths, &$cache ) {
             if ( array_key_exists( $attachment_id, $cache ) ) return $cache[ $attachment_id ];
 
-            // Videos stay on WordPress: they're far too large for the
+            // Videos and 3D models stay on WordPress: they're far too large for the
             // frontend repository (GitHub rejects files over 100MB and every
             // push would re-upload them).
-            if ( strpos( (string) get_post_mime_type( $attachment_id ), 'video/' ) === 0 ) {
+            if ( strpos( (string) get_post_mime_type( $attachment_id ), 'video/' ) === 0 || self::is_model_attachment( (int) $attachment_id ) ) {
                 return $cache[ $attachment_id ] = self::attachment_payload( $attachment_id, wp_get_attachment_url( $attachment_id ) );
             }
 

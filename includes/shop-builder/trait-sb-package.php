@@ -141,6 +141,7 @@ trait SB_Package {
             switch ( $spec['type'] ?? '' ) {
                 case 'image':
                 case 'video':
+                case 'model':
                     // One ID, or one per screen size.
                     if ( is_array( $value ) ) {
                         foreach ( $value as $d => $id ) {

@@ -1716,6 +1716,9 @@ abstract class Shop_Builder_Constants {
                             'show_dots'   => [ 'type' => 'toggle', 'label' => 'Dots', 'tab' => 'content', 'default' => true,
                                     'help' => 'Turn off when the page has a Product Thumbnails block.' ],
                             'zoom'       => [ 'type' => 'toggle', 'label' => 'Open photos full screen on click', 'tab' => 'content', 'default' => true ],
+                            // A product with a 3D model (product.model_3d): a "View in 3D" button over the photos opens it (aura Model3dViewer).
+                            'view_3d'    => [ 'type' => 'toggle', 'label' => 'View in 3D button (products with a 3D model)', 'tab' => 'content', 'default' => true ],
+                            'view_3d_ar' => [ 'type' => 'toggle', 'label' => 'See it in your room (AR) on phones', 'tab' => 'content', 'default' => false, 'show_if' => [ 'view_3d' => true ] ],
                             'photo_bg'   => [ 'type' => 'color', 'label' => 'Background Behind Photos', 'tab' => 'style', 'default' => '' ],
                             'rounded'    => [ 'type' => 'toggle', 'label' => 'Rounded corners', 'tab' => 'style', 'default' => false ],
                     ],
@@ -2847,6 +2850,82 @@ abstract class Shop_Builder_Constants {
             ],
 
             /* ---- Media ---- */
+
+            // A 3D model (2026-12-07, plans/3d-sections.md, approved prototype plans/3d-sections-proto): Google's
+            // model-viewer in aura (Model3dBlock.vue), loaded only near the screen; the server draws the still picture.
+            // Turn and look (spin, zoom, points to tap) or a scroll story (the camera moves between saved angles, a text
+            // per angle in one of five looks). Angles and points are taken in the live preview, never typed:
+            // model_view = { theta, phi, radius, tx, ty, tz, fov }, model_spot = { p: [x,y,z], n: [x,y,z] } (model-viewer units).
+            // A product's own model: product meta _qwoo_model_3d, read by the storefront as product.model_3d { url, poster }.
+            'model_3d' => [
+                    'label'    => '3D Model',
+                    'category' => 'interactive',
+                    'icon'     => 'view-in-ar',
+                    'summary'  => 'mode',
+                    // A new one: the model turns slowly, the arrow-to-the-part look (owner, 2026-12-07).
+                    'start'    => [ 'data' => [ 'auto_rotate' => true, 'text_look' => 'arrow' ] ],
+                    'fields'   => [
+                            'source'      => [ 'type' => 'select', 'label' => 'Which Model', 'tab' => 'content', 'default' => 'product',
+                                    'options' => [ 'product' => 'This page\'s product (its 3D model)', 'file' => 'A 3D file from Media (.glb)' ],
+                                    'help' => 'A product gets its model in Products → the product → 3D model. On pages that aren\'t a product page, choose a file.' ],
+                            'model_file'  => [ 'type' => 'model', 'label' => '3D File', 'tab' => 'content', 'show_if' => [ 'source' => 'file' ] ],
+                            'poster'      => [ 'type' => 'image', 'label' => 'Still Picture (optional)', 'tab' => 'content',
+                                    'help' => 'Shown until the model loads. Empty: the product\'s own still picture.' ],
+                            'alt'         => [ 'type' => 'text', 'label' => 'Name For Screen Readers', 'tab' => 'content', 'placeholder' => 'e.g. Green ceramic mug' ],
+                            'mode'        => [ 'type' => 'select', 'label' => 'How It Moves', 'tab' => 'content', 'default' => 'turn',
+                                    'options' => [ 'turn' => 'Turn and look', 'story' => 'Scroll story' ],
+                                    'help' => 'Turn and look: shoppers spin and zoom it. Scroll story: the model turns to each angle as the page scrolls, with a text for each.' ],
+                            'auto_rotate' => [ 'type' => 'toggle', 'label' => 'Slow turn', 'tab' => 'content', 'show_if' => [ 'mode' => 'turn' ] ],
+                            'ar'          => [ 'type' => 'toggle', 'label' => 'See it in your room (AR) on phones', 'tab' => 'content', 'default' => false,
+                                    'help' => 'A button that places the model in the shopper\'s room through the phone\'s camera.' ],
+                            'points'      => [ 'type' => 'repeater', 'label' => 'Points On The Model', 'tab' => 'content', 'max_items' => 8, 'show_if' => [ 'mode' => 'turn' ],
+                                    'require' => 'title', 'title_field' => 'title', 'item_label' => 'Point', 'add_label' => '+ Add Point',
+                                    'help' => 'A dot on a part of the model. Tapping it turns the model to it and shows its text.',
+                                    'fields' => [
+                                            'spot'  => [ 'type' => 'model_spot', 'label' => 'Place On The Model' ],
+                                            'title' => [ 'type' => 'text', 'label' => 'Title', 'placeholder' => 'e.g. A handle that stays cool' ],
+                                            'body'  => [ 'type' => 'textarea', 'label' => 'Text' ],
+                                    ] ],
+                            'angles'      => [ 'type' => 'repeater', 'label' => 'Angles', 'tab' => 'content', 'max_items' => 8, 'show_if' => [ 'mode' => 'story' ],
+                                    'title_field' => 'title', 'item_label' => 'Angle', 'add_label' => '+ Add Angle',
+                                    'help' => 'The camera moves from angle to angle as the page scrolls.',
+                                    'fields' => [
+                                            'view'    => [ 'type' => 'model_view', 'label' => 'The Angle' ],
+                                            'zoom'    => [ 'type' => 'select', 'label' => 'Zoom', 'default' => '',
+                                                    'options' => [ '' => 'As saved', 'closer' => 'A little closer', 'close' => 'Close up', 'further' => 'A little further' ] ],
+                                            'kicker'  => [ 'type' => 'text', 'label' => 'Small Line Above', 'placeholder' => 'e.g. 01 · The glaze' ],
+                                            'title'   => [ 'type' => 'text', 'label' => 'Title', 'placeholder' => 'e.g. Hand-glazed, matte sage' ],
+                                            'body'    => [ 'type' => 'textarea', 'label' => 'Text' ],
+                                            'spot'    => [ 'type' => 'model_spot', 'label' => 'Where The Arrow Points (optional)',
+                                                    'help' => 'For the "Arrow to the part" look. Without it, the text shows as a side card.' ],
+                                            'bg'      => [ 'type' => 'color', 'label' => 'Background At This Angle' ],
+                                            'light'   => [ 'type' => 'select', 'label' => 'Light', 'default' => '',
+                                                    'options' => [ '' => 'Same as before', 'day' => 'Daylight', 'warm' => 'Warm', 'studio' => 'Studio' ] ],
+                                            'variant' => [ 'type' => 'text', 'label' => 'Color Version Of The Model (optional)',
+                                                    'help' => 'Only for models made with color versions: the version\'s name. Most models have none.' ],
+                                    ] ],
+                            'pace'        => [ 'type' => 'select', 'label' => 'Scroll For Each Angle', 'tab' => 'content', 'default' => 'normal', 'show_if' => [ 'mode' => 'story' ],
+                                    'options' => [ 'short' => 'Short', 'normal' => 'Normal', 'long' => 'Long' ] ],
+                            'text_look'   => [ 'type' => 'select', 'label' => 'Text Look', 'tab' => 'content', 'default' => 'arrow',
+                                    'options' => [ 'arrow' => 'Arrow to the part', 'card' => 'Side card', 'big' => 'Big words', 'steps' => 'Steps list', 'caption' => 'Short caption' ],
+                                    'help' => 'On phones the text shows under the model.' ],
+
+                            'height'      => [ 'type' => 'length', 'label' => 'Height', 'tab' => 'style', 'group' => 'Size', 'responsive' => true, 'default' => '560px',
+                                    'placeholder' => '560px', 'show_if' => [ 'mode' => 'turn' ],
+                                    'help' => 'A scroll story always fills the screen.' ],
+                            'max_width'   => [ 'type' => 'length', 'label' => 'Max Width', 'tab' => 'style', 'group' => 'Size', 'responsive' => true, 'placeholder' => 'e.g. 960px' ],
+                            'bg'          => [ 'type' => 'color', 'label' => 'Background', 'tab' => 'style', 'group' => 'Look' ],
+                            'radius'      => [ 'type' => 'length', 'label' => 'Corner Radius', 'tab' => 'style', 'group' => 'Look', 'placeholder' => 'e.g. 16px' ],
+                            'light'       => [ 'type' => 'select', 'label' => 'Light', 'tab' => 'style', 'group' => 'Look', 'default' => 'day',
+                                    'options' => [ 'day' => 'Daylight', 'warm' => 'Warm', 'studio' => 'Studio' ] ],
+                            'shadow'      => [ 'type' => 'toggle', 'label' => 'Shadow under the model', 'tab' => 'style', 'group' => 'Look', 'default' => true ],
+                            'accent'      => [ 'type' => 'color', 'label' => 'Dot And Line Color', 'tab' => 'style', 'group' => 'Text', 'default' => 'global:secondary' ],
+                            'card_bg'     => [ 'type' => 'color', 'label' => 'Text Card Background', 'tab' => 'style', 'group' => 'Text' ],
+                            'ts:kicker'   => [ 'type' => 'text_style', 'label' => 'Small Line Above' ],
+                            'ts:title'    => [ 'type' => 'text_style', 'label' => 'Title', 'default_font' => 'headings' ],
+                            'ts:body'     => [ 'type' => 'text_style', 'label' => 'Text' ],
+                    ],
+            ],
 
             'video' => [
                     'label'    => 'Video / Embed',

@@ -586,6 +586,8 @@ trait SB_Platform {
             'all'     => [ 'image', 'video/mp4', 'video/webm' ],
             'photo'   => [ 'image/jpeg', 'image/png', 'image/webp', 'image/gif' ],
             'svg'     => 'image/svg+xml',
+            // 3D models (.glb) for the 3D Model block's picker.
+            'model'   => [ 'model/gltf-binary', 'application/octet-stream' ],
             'videos'  => 'video',
             'audio'   => 'audio',
             'file'    => $files,

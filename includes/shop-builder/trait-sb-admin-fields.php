@@ -68,6 +68,7 @@ trait SB_Admin_Fields {
             switch ( $spec['type'] ?? '' ) {
                 case 'image':
                 case 'video':
+                case 'model':
                     // One ID, or one per screen size.
                     foreach ( is_array( $value ) ? $value : [ $value ] as $id ) {
                         if ( is_scalar( $id ) && (int) $id > 0 ) $refs['media'][ (int) $id ] = true;
