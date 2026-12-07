@@ -46,6 +46,7 @@ class Qwoo_Platform_Dashboard {
     use Qwoo_Platform_Growth;
     use Qwoo_Platform_Couriers;
     use Qwoo_Platform_Exports;
+    use Qwoo_Platform_Watch;
 
     const KEY_OPTION  = 'qwoo_platform_dashboard_key';
     const TOKEN_HEADER = 'X-Qwoo-Platform-Token';
@@ -227,6 +228,8 @@ class Qwoo_Platform_Dashboard {
         'package_import_discard' => 'action_package_import_discard',
         // Upgrade from Openly Bookings (the platform's import_bookings / switch steps): bookings with their ids.
         'appt_import'            => 'action_appt_import',
+        // The platform's no-AI workers (stock, unanswered messages): reads only (trait-platform-watch.php).
+        'worker_watch'           => 'action_worker_watch',
     ];
 
     /** { services, staff, bookings, slots, legacy, settings }: see Qwoo_Appt_Import. */

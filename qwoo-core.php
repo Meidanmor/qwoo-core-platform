@@ -130,6 +130,7 @@ require_once QWOO_PATH . 'includes/class-floating-buttons.php';
 require_once QWOO_PATH . 'includes/trait-platform-customers.php';
 require_once QWOO_PATH . 'includes/trait-platform-reviews.php';
 require_once QWOO_PATH . 'includes/trait-platform-exports.php';
+require_once QWOO_PATH . 'includes/trait-platform-watch.php';
 require_once QWOO_PATH . 'includes/class-owner-alerts.php';
 require_once QWOO_PATH . 'includes/class-inbox.php';
 require_once QWOO_PATH . 'includes/class-appointments.php';

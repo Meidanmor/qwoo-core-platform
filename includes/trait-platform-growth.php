@@ -60,6 +60,10 @@ trait Qwoo_Platform_Growth {
                 return Qwoo_Events::detail( (string) ( $p['id'] ?? '' ) );
 
             /* Customers → Inbox: shoppers' messages (Qwoo_Inbox). */
+            /* The abandoned carts worker and the AI's get_abandoned_carts (trait-platform-watch.php). Reads only. */
+            case 'carts_report':
+                return self::carts_report( $p );
+
             case 'inbox_list':
                 return Qwoo_Inbox::listing( $p );
             case 'inbox_count':
