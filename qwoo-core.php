@@ -75,6 +75,7 @@ function qwoo_get_cron_url() {
 require_once QWOO_PATH . 'includes/class-i18n.php';
 require_once QWOO_PATH . 'includes/class-store-language.php';
 require_once QWOO_PATH . 'includes/class-translations.php';
+require_once QWOO_PATH . 'includes/class-attribute-order.php';
 require_once QWOO_PATH . 'includes/security.php';
 require_once QWOO_PATH . 'includes/rate-limiter.php';
 require_once QWOO_PATH . 'includes/auth.php';
@@ -170,3 +171,4 @@ Qwoo_Technical_Settings::restore_client_user_agent();
 // qwoo's messages and emails in the store's language.
 Qwoo_I18n::init();
 Qwoo_Translations::init();
+Qwoo_Attribute_Order::init();
