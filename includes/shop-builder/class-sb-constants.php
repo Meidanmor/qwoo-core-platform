@@ -2906,6 +2906,9 @@ abstract class Shop_Builder_Constants {
                                     ] ],
                             'pace'        => [ 'type' => 'select', 'label' => 'Scroll For Each Angle', 'tab' => 'content', 'default' => 'normal', 'show_if' => [ 'mode' => 'story' ],
                                     'options' => [ 'short' => 'Short', 'normal' => 'Normal', 'long' => 'Long' ] ],
+                            // A model with its own movement (a machine that works, a cup that fills): the scroll plays it on and back.
+                            'scrub'       => [ 'type' => 'toggle', 'label' => 'Its Movement Follows The Scroll', 'tab' => 'content', 'default' => false, 'show_if' => [ 'mode' => 'story' ],
+                                    'help' => 'For a model that moves by itself: scrolling down plays its movement, scrolling up plays it back. Each angle shows at its part of the movement.' ],
                             'text_look'   => [ 'type' => 'select', 'label' => 'Text Look', 'tab' => 'content', 'default' => 'arrow',
                                     'options' => [ 'arrow' => 'Arrow to the part', 'card' => 'Side card', 'big' => 'Big words', 'steps' => 'Steps list', 'caption' => 'Short caption' ],
                                     'help' => 'On phones the text shows under the model.' ],
