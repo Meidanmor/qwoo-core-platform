@@ -19,7 +19,7 @@ class Qwoo_Appointments extends Openly_Bk {
 
     const OPTION      = 'qwoo_appt_settings';
     const DB_OPTION   = 'qwoo_appt_db';
-    const DB_VERSION  = '6'; // 6: forms, signed, people; bookings.care (phase 6b). 5: waitlist, packages, passes; bookings.parts / series / pass_id (phase 6a)
+    const DB_VERSION  = '7'; // 7: people.news, news_at, news_log (who agreed to news and offers). 6: forms, signed, people; bookings.care (phase 6b). 5: waitlist, packages, passes; bookings.parts / series / pass_id (phase 6a)
     const CALENDAR    = 'qwoo_appt_calendar'; // { connected, provider, email, invite } (the platform sets it)
     const BUSY_GEN    = 'qwoo_appt_busy_gen'; // bumped when Google says something changed
     const PRODUCTS    = 'qwoo_appt_products';

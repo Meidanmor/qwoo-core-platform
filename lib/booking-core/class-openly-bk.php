@@ -3,6 +3,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 if ( ! trait_exists( 'Openly_Bk_More', false ) ) require_once __DIR__ . '/trait-openly-bk-more.php';
 if ( ! trait_exists( 'Openly_Bk_Care', false ) ) require_once __DIR__ . '/trait-openly-bk-care.php';
+if ( ! trait_exists( 'Openly_Bk_News', false ) ) require_once __DIR__ . '/trait-openly-bk-news.php';
 
 /**
  * Openly booking core: the appointments engine shared by stores (Qwoo_Appointments, a thin
@@ -51,8 +52,10 @@ class Openly_Bk {
     use Openly_Bk_More;
     // Phase 6b: forms, come-back messages, no-shows, Book links (trait-openly-bk-care.php).
     use Openly_Bk_Care;
+    // 1.5.0: who agreed to news and offers, the stop link, what every ad carries.
+    use Openly_Bk_News;
 
-    const VERSION     = '1.4.0';
+    const VERSION     = '1.5.0';
     const BUSY_TTL    = 120;
     const UNIT        = 300; // 5 minutes
     const PAY         = [ 'free', 'full', 'deposit', 'there' ];

@@ -11,11 +11,12 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  *              sent before the visit (a link in the confirmation and reminder that opens the booking
  *              page). "Valid for N months": a returning customer doesn't fill it again. Tables
  *              {forms} (the owner's forms) and {signed} (answers + signature, owner-only).
- *   People     one row per customer email ({people}): birthday, "send me news" consent, stopped
- *              messages, no-shows forgiven, what was sent once.
+ *   People     one row per customer email ({people}): birthday, stopped messages, no-shows forgiven,
+ *              what was sent once. Who agreed to news and offers: trait-openly-bk-news.php.
  *   Come back  "Time to book again" N weeks after a visit (per service), birthday, win-back after N
  *              months, a review request after a visit. The tick sends each once (email and / or SMS),
- *              at most 40 a run; customers can stop them from their booking page (?care=stop).
+ *              at most 40 a run. All but the review request are ads: only to people who agreed
+ *              (news_allows), each with its stop link (since 1.5.0).
  *   No-shows   after N no-shows a customer pays a deposit / the full price online, or can't book
  *              online at all (the owner's choice); a fee note and the cancel rules shown before booking.
  *   Links      the booking link and one per service (Book buttons for Instagram, Facebook, Google…).
@@ -306,6 +307,8 @@ trait Openly_Bk_Care {
         $phone = self::digits( $phone );
         if ( $email === '' && $phone === '' ) return null;
         $p   = self::person( $email, $phone );
+        // Another number in a later booking: the agreement to SMS was for the old one.
+        if ( $p && $phone !== '' && (string) $p['phone'] !== '' && substr( $phone, -9 ) !== substr( (string) $p['phone'], -9 ) ) self::news_drop_sms( $p, 'phone' );
         $row = [ 'updated' => self::now() ];
         if ( $name !== '' ) $row['name'] = mb_substr( $name, 0, 190 );
         if ( $phone !== '' ) $row['phone'] = $phone;
@@ -359,24 +362,43 @@ trait Openly_Bk_Care {
             'email' => $email, 'phone' => $phone, 'known' => (bool) $row,
             'noshows' => $n, 'noshow_rule' => $s['on'] && $n >= $s['after'] ? $s['action'] : '',
             'birthday' => (string) ( $row['birthday'] ?? '' ), 'care_ok' => ! empty( $row['care_ok'] ), 'optout' => ! empty( $row['optout'] ),
+            'news' => self::news_view( $row ),
             'forms' => self::signed_list( [ 'email' => $email, 'phone' => $phone ] )['items'],
         ];
     }
 
-    /** Owner: birthday, agreed to news, messages stopped, forgive no-shows. */
+    /**
+     * Owner: birthday, forgive no-shows, and updates: news_add { how, agreed, note } (an agreement in writing or in a
+     * recorded call), news_off (take them off), news_stop (they asked the business to stop).
+     */
     public static function person_save( array $p ) {
         $email = strtolower( sanitize_email( (string) ( $p['email'] ?? '' ) ) );
         $phone = (string) ( $p['phone'] ?? '' );
         if ( $email === '' && self::digits( $phone ) === '' ) return new WP_Error( 'who', 'This customer has no email or phone.' );
         $set = [];
         if ( array_key_exists( 'birthday', $p ) ) $set['birthday'] = self::clean_birthday( $p['birthday'] );
-        if ( array_key_exists( 'care_ok', $p ) ) $set['care_ok'] = ! empty( $p['care_ok'] ) ? 1 : 0;
-        if ( array_key_exists( 'optout', $p ) ) $set['optout'] = ! empty( $p['optout'] ) ? 1 : 0;
+        $name = mb_substr( sanitize_text_field( (string) ( $p['name'] ?? '' ) ), 0, 190 );
+        $by   = mb_substr( sanitize_text_field( (string) ( $p['_by'] ?? '' ) ), 0, 120 );
+        // An agreement needs how and when, and someone who stopped can only come back by themselves (1.5.0).
+        if ( ! empty( $p['care_ok'] ) || ( array_key_exists( 'optout', $p ) && empty( $p['optout'] ) ) ) {
+            return new WP_Error( 'consent', self::l( 'Add them under News and offers on their card: how they agreed, and when.', 'אפשר להוסיף בכרטיס הלקוח, תחת "חדשות ומבצעים": איך הגיעה ההסכמה ומתי.' ), [ 'status' => 409 ] );
+        }
+        if ( is_array( $p['news_add'] ?? null ) ) {
+            $done = self::news_mark( $email, $phone, $name, [ '_by' => $by ] + $p['news_add'] );
+            if ( is_wp_error( $done ) ) return $done;
+        }
+        if ( ! empty( $p['news_stop'] ) || ! empty( $p['optout'] ) ) {
+            $row = self::person_touch( $email, $phone, $name );
+            if ( $row ) self::news_stop( $row, 'owner' );
+        } elseif ( ! empty( $p['news_off'] ) || array_key_exists( 'care_ok', $p ) ) {
+            $row = self::person( $email, $phone );
+            if ( $row && empty( $row['optout'] ) ) self::news_remove( $row, $by );
+        }
         if ( ! empty( $p['forgive'] ) ) {
             $all = (int) self::val( "SELECT COUNT(*) FROM {bookings} WHERE status = 'noshow' AND (" . ( $email !== '' ? 'LOWER(email) = %s' : '1=0' ) . ' OR ' . ( trim( $phone ) !== '' ? 'phone = %s' : '1=0' ) . ') AND {T}', ...array_merge( $email !== '' ? [ $email ] : [], trim( $phone ) !== '' ? [ trim( $phone ) ] : [] ) );
             $set['noshow_base'] = $all;
         }
-        self::person_touch( $email, $phone, mb_substr( sanitize_text_field( (string) ( $p['name'] ?? '' ) ), 0, 190 ), $set );
+        self::person_touch( $email, $phone, $name, $set );
         return self::person_view( [ 'email' => $email, 'phone' => $phone ] );
     }
 
@@ -399,8 +421,8 @@ trait Openly_Bk_Care {
         return [
             'again'    => $one( $c['again'] ?? [] ) + [ 'weeks' => min( 52, max( 1, (int) ( $c['again']['weeks'] ?? 6 ) ) ) ],
             'birthday' => $one( $c['birthday'] ?? [] ) + [ 'ask' => ! isset( $c['birthday']['ask'] ) || ! empty( $c['birthday']['ask'] ) ],
-            'winback'  => $one( $c['winback'] ?? [] ) + [ 'months' => in_array( (int) ( $c['winback']['months'] ?? 3 ), [ 2, 3, 4, 6, 9, 12 ], true ) ? (int) $c['winback']['months'] : 3 ],
-            'review'   => $one( $c['review'] ?? [] ) + [ 'url' => mb_substr( $url, 0, 500 ), 'hours' => in_array( (int) ( $c['review']['hours'] ?? 3 ), [ 1, 3, 24, 48 ], true ) ? (int) $c['review']['hours'] : 3 ],
+            'winback'  => $one( $c['winback'] ?? [] ) + [ 'months' => in_array( (int) ( $c['winback']['months'] ?? 3 ), [ 2, 3, 4, 6, 9, 12 ], true ) ? (int) ( $c['winback']['months'] ?? 3 ) : 3 ],
+            'review'   => $one( $c['review'] ?? [] ) + [ 'url' => mb_substr( $url, 0, 500 ), 'hours' => in_array( (int) ( $c['review']['hours'] ?? 3 ), [ 1, 3, 24, 48 ], true ) ? (int) ( $c['review']['hours'] ?? 3 ) : 3 ],
             'texts'    => $texts,
         ];
     }
@@ -480,6 +502,11 @@ trait Openly_Bk_Care {
         if ( $bday !== '' ) $set['birthday'] = $bday;
         if ( ! empty( $in['care_ok'] ) && ( $care['birthday']['on'] || $care['winback']['on'] ) ) $set['care_ok'] = 1;
         self::person_touch( $email, $phone, (string) $b['name'], $set );
+        // News and offers: the box was ticked (the sentence saved is the one this server shows for that language).
+        if ( ! empty( $in['news'] ) && self::news_box()['show'] ) {
+            $lang = (string) ( $in['lang'] ?? '' );
+            self::news_join( $email, $phone, (string) $b['name'], [ 'src' => 'booking', 'booking' => (int) $b['id'], 'lang' => $lang, 'text' => self::news_text( $lang ), 'birthday' => $care['birthday']['on'] ] );
+        }
         return true;
     }
 
@@ -537,6 +564,7 @@ trait Openly_Bk_Care {
                 'fields' => $fs['signed'] ? null : self::public_form( $fs['form'] ),
             ] : null,
             'care' => [ 'any' => $any || ! empty( $p['optout'] ), 'stopped' => ! empty( $p['optout'] ) ],
+            'news' => self::news_box() + [ 'on' => self::news_state( $p ) === 'yes' ],
             'note' => (string) ( self::service( (int) $b['service_id'] )['customer_note'] ?? '' ),
         ];
     }
@@ -551,8 +579,14 @@ trait Openly_Bk_Care {
             $done = self::form_sign( $fs['form'], $b, is_array( $in['form'] ?? null ) ? $in['form'] : [] );
             return is_wp_error( $done ) ? $done : true;
         }
-        if ( $action === 'optout' || $action === 'optin' ) {
-            self::person_touch( (string) $b['email'], (string) $b['phone'], (string) $b['name'], [ 'optout' => $action === 'optout' ? 1 : 0 ] );
+        // News and offers: their own switch on the booking page. "optin" (older pages, no sentence shown) only ends a stop.
+        if ( in_array( $action, [ 'optout', 'optin', 'news_on' ], true ) ) {
+            $p = self::person_touch( (string) $b['email'], (string) $b['phone'], (string) $b['name'], $action === 'optin' ? [ 'optout' => 0 ] : [] );
+            if ( $p && $action === 'optout' ) self::news_stop( $p, 'manage' );
+            if ( $action === 'news_on' ) {
+                $lang = (string) ( $in['lang'] ?? '' );
+                self::news_join( (string) $b['email'], (string) $b['phone'], (string) $b['name'], [ 'src' => 'manage', 'booking' => (int) $b['id'], 'lang' => $lang, 'text' => self::news_text( $lang ), 'birthday' => self::settings()['care']['birthday']['on'] ] );
+            }
             self::log( (int) $b['id'], $action );
             return true;
         }
@@ -663,7 +697,7 @@ trait Openly_Bk_Care {
                 if ( $budget <= 0 || microtime( true ) > $until ) return $budget;
                 if ( ! self::care_mark( $b, 'a' ) ) continue;
                 $p = self::person( (string) $b['email'], (string) $b['phone'] );
-                if ( ! empty( $p['optout'] ) ) continue;
+                if ( ! self::news_allows( 'again', $p ) ) continue;
                 // Already booked again (this service, after that visit): nothing to remind.
                 $again = (int) self::val( "SELECT COUNT(*) FROM {bookings} WHERE service_id = %d AND LOWER(email) = %s AND start_utc > %s AND status IN ('confirmed','pending','requested','done') AND {T}", (int) $svc['id'], strtolower( (string) $b['email'] ), (string) $b['start_utc'] );
                 if ( $again ) continue;
@@ -678,7 +712,7 @@ trait Openly_Bk_Care {
         $days = [ $md ];
         if ( $md === '02-28' && ! (int) $local->format( 'L' ) ) $days[] = '02-29';
         $year = $local->format( 'Y' );
-        $rows = self::rows( "SELECT * FROM {people} WHERE birthday IN (%s, %s) AND optout = 0 AND care_ok = 1 AND email <> '' AND {T} LIMIT 100", $days[0], $days[1] ?? $days[0] );
+        $rows = self::rows( "SELECT * FROM {people} WHERE birthday IN (%s, %s) AND optout = 0 AND (care_ok = 1 OR news >= 4) AND email <> '' AND {T} LIMIT 100", $days[0], $days[1] ?? $days[0] );
         foreach ( $rows as $p ) {
             if ( $budget <= 0 || microtime( true ) > $until ) break;
             $sent = self::sent_of( $p );
@@ -700,7 +734,7 @@ trait Openly_Bk_Care {
         foreach ( $rows as $r ) {
             if ( $budget <= 0 || microtime( true ) > $until ) break;
             $p = self::person( (string) $r['em'] );
-            if ( ! $p || ! empty( $p['optout'] ) || empty( $p['care_ok'] ) ) continue;
+            if ( ! $p || ! self::news_allows( 'winback', $p ) ) continue;
             $sent = self::sent_of( $p );
             if ( ( $sent['winback'] ?? '' ) === (string) $r['last_start'] ) continue;
             $b = self::one( "SELECT * FROM {bookings} WHERE LOWER(email) = %s AND start_utc = %s AND {T} LIMIT 1", (string) $r['em'], (string) $r['last_start'] );
@@ -722,23 +756,28 @@ trait Openly_Bk_Care {
         return '{store_name}';
     }
 
-    /** One come-back message (email and / or SMS by its channel). → sent by any channel. */
     /**
      * One come-back message now, from the owner's click (Openly Bookings Home, 1.3.0): $k again | winback, $b one of the
      * customer's bookings (name, email, phone, service), $text the owner's text ({first_name} {service} {store} {link}).
-     * The same channels and allowances as the automatic ones; a customer who stopped these messages gets nothing.
+     * The same channels and allowances as the automatic ones; only to a customer who agreed to news and offers.
      */
     public static function care_send_now( string $k, array $b, string $text ): bool {
         if ( ! in_array( $k, [ 'again', 'winback' ], true ) ) return false;
         $p = self::person( (string) $b['email'], (string) $b['phone'] );
-        if ( ! empty( $p['optout'] ) ) return false;
+        if ( ! self::news_allows( $k, $p ) ) return false;
         $c = self::settings()['care'];
         $text = trim( mb_substr( sanitize_textarea_field( $text ), 0, 500 ) );
         if ( $text !== '' ) $c['texts'][ $k ] = strpos( $text, '{link}' ) === false ? $text . ' {link}' : $text;
         return self::care_send( $k, $b, $c );
     }
 
+    /** One come-back message (email and / or SMS by its channel). → sent by any channel. */
     private static function care_send( string $k, array $b, array $c ): bool {
+        // Read again right before sending: a stop that came in meanwhile wins.
+        $p    = self::person( (string) $b['email'], (string) $b['phone'] ) ?: self::person_touch( (string) $b['email'], (string) $b['phone'], (string) $b['name'] );
+        $ad   = $k !== 'review';
+        $stop = $p ? self::news_url( $p ) : '';
+        if ( $stop === '' ) return false;
         $svc  = self::service( (int) $b['service_id'] );
         $path = self::settings()['waitlist']['path'];
         $base = self::front() . $path;
@@ -752,12 +791,16 @@ trait Openly_Bk_Care {
         $email_text = preg_replace( '/^(Hi|היי) ,/u', '$1,', $email_text );
         $channel = $c[ $k ]['channel'];
         $sent    = false;
-        if ( $channel !== 'sms' && self::port()->can_mail() && is_email( (string) $b['email'] ) ) {
+        if ( $channel !== 'sms' && ( $ad ? self::news_can_mail() : self::port()->can_mail() ) && is_email( (string) $b['email'] ) && self::news_allows( $k, $p, 'email' ) ) {
             $args = self::email_args( $b );
             $args['booking_url'] = $link;
             $args['care_text']   = $email_text;
             $args['care_button'] = $k === 'review' ? self::l( 'Leave a review', 'לכתיבת ביקורת' ) : self::l( 'Book a time', 'לקביעת תור' );
-            $args['optout_url']  = self::manage_url( $b ) . '&care=stop';
+            $args['optout_url']  = $stop;
+            if ( $ad ) {
+                $args['subject_prefix'] = self::news_prefix();
+                $args['ad_footer']      = self::news_footer( $stop );
+            }
             $args['booking']     = [ 'rows' => [], 'google' => '', 'outlook' => '', 'manage' => $link, 'labels' => [] ];
             $args['team']        = false;
             $args['care']        = $k;
@@ -769,10 +812,10 @@ trait Openly_Bk_Care {
                 error_log( '[openly bookings] come-back email: ' . $e->getMessage() ); // phpcs:ignore
             }
         }
-        if ( $channel !== 'email' && self::digits( (string) $b['phone'] ) !== '' && self::port()->has_messages() ) {
+        if ( $channel !== 'email' && self::digits( (string) $b['phone'] ) !== '' && self::port()->has_messages() && self::news_allows( $k, $p, 'sms' ) ) {
             $res = self::port()->sms( [
                 'do' => 'send', 'pref' => 'sms', 'key' => 'booking_' . $k, 'to' => (string) $b['phone'], 'lang' => self::port()->profile( 'lang' ) === 'he' ? 'he' : 'en',
-                'country' => (string) self::port()->profile( 'country' ), 'params' => [], 'payloads' => [], 'sms' => strtr( $text, [ '{link}' => $link ] ),
+                'country' => (string) self::port()->profile( 'country' ), 'params' => [], 'payloads' => [], 'sms' => self::news_sms( strtr( $text, [ '{link}' => $link ] ), $stop, false ),
             ] );
             $sent = $sent || ( is_array( $res ) && ( $res['sent'] ?? '' ) !== '' );
         }

@@ -494,8 +494,14 @@ class Qwoo_Store_Emails {
             'review_links' => (array) ( $args['review_links'] ?? [] ),
             'booking'      => is_array( $args['booking'] ?? null ) ? $args['booking'] : null,
             // Come-back messages: the customer can stop them (their booking page asks once more).
-            'footer'       => ! empty( $args['optout_url'] ) ? '<a href="' . esc_url( (string) $args['optout_url'] ) . '" style="color:#77748b;">' . esc_html( self::l( 'Don\'t want these messages? Stop them', 'לא רוצים לקבל הודעות כאלה? אפשר להפסיק' ) ) . '</a>' : '',
+            'footer'       => is_array( $args['ad_footer'] ?? null ) ? self::ad_footer( $args['ad_footer'] ) : ( ! empty( $args['optout_url'] ) ? '<a href="' . esc_url( (string) $args['optout_url'] ) . '" style="color:#77748b;">' . esc_html( self::l( 'Don\'t want these messages? Stop them', 'לא רוצים לקבל הודעות כאלה? אפשר להפסיק' ) ) . '</a>' : '' ),
         ];
+    }
+
+    /** The bottom of an ad (Openly_Bk::news_footer): who sent it, why it came, the stop link. */
+    private static function ad_footer( array $f ): string {
+        return esc_html( (string) ( $f['line'] ?? '' ) ) . '<br>' . esc_html( (string) ( $f['why'] ?? '' ) )
+            . '<br><a href="' . esc_url( (string) ( $f['url'] ?? '' ) ) . '" style="color:#77748b;">' . esc_html( (string) ( $f['label'] ?? '' ) ) . '</a>';
     }
 
     /** Used by wc_get_template: our design in place of WooCommerce's template file. */
@@ -576,6 +582,9 @@ class Qwoo_Store_Emails {
             $html    = Qwoo_Email_Render::html( self::design_for( $id ), self::context( $id, $order, null, $args ) );
             $mine    = trim( (string) ( self::saved( $id )['subject'] ?? '' ) );
             $subject = strtr( $mine !== '' ? $mine : $default_subject, self::tokens( $order, null, $args ) );
+            // An ad says so first, also with the owner's own subject line.
+            $ad = (string) ( $args['subject_prefix'] ?? '' );
+            if ( $ad !== '' && strpos( $subject, trim( $ad ) ) !== 0 ) $subject = $ad . $subject;
             self::$final = $html;
             $sent = (bool) WC()->mailer()->send( $to, $subject, $html, self::headers( "Content-Type: text/html\r\n", $id ), $attachments );
             self::$final = null;

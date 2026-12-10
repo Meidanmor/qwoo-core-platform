@@ -35,7 +35,7 @@ class Qwoo_Appt_Import {
     // Phase 6b: forms, signed copies, people.
     const FORM_COLS    = [ 'id', 'status', 'sort', 'data', 'created', 'updated' ];
     const SIGNED_COLS  = [ 'id', 'form_id', 'booking_id', 'form_name', 'name', 'email', 'phone', 'answers', 'signature', 'lang', 'ip_hash', 'status', 'expires_utc', 'created' ];
-    const PEOPLE_COLS  = [ 'id', 'email', 'phone', 'name', 'birthday', 'care_ok', 'optout', 'noshow_base', 'sent', 'created', 'updated' ];
+    const PEOPLE_COLS  = [ 'id', 'email', 'phone', 'name', 'birthday', 'care_ok', 'optout', 'noshow_base', 'news', 'news_at', 'news_log', 'sent', 'created', 'updated' ];
     const STATUSES     = [ 'confirmed', 'pending', 'requested', 'cancelled', 'noshow', 'done', 'blocked', 'declined' ];
     const MAX_ROWS     = 500;
 

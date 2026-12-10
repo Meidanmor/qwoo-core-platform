@@ -3691,6 +3691,25 @@ abstract class Shop_Builder_Constants {
                     ],
             ],
 
+            // Joining the business's news and offers by email (2026-12-10): the customer confirms from a link.
+            'bk_news' => [
+                    'label'    => 'News Sign-up',
+                    'category' => 'booking',
+                    'kinds'    => [ 'bookings' ],
+                    'icon'     => 'mail',
+                    'summary'  => 'title',
+                    'fields'   => [
+                            'title'     => [ 'type' => 'text', 'label' => 'Title', 'tab' => 'content', 'default' => 'Be the first to know',
+                                    'help' => 'By email only: the customer gets a link to confirm. The sentence under the button is written for you, and it can\'t be changed.' ],
+                            'text'      => [ 'type' => 'textarea', 'label' => 'Text', 'tab' => 'content', 'default' => '' ],
+                            'button_bg' => [ 'type' => 'color', 'label' => 'Button Background', 'tab' => 'style' ],
+                            'card'      => [ 'type' => 'toggle', 'label' => 'In a card', 'tab' => 'style', 'default' => true ],
+                            'card_bg'   => [ 'type' => 'color', 'label' => 'Card Background', 'tab' => 'style', 'show_if' => [ 'card' => true ] ],
+                            'ts:title'  => [ 'type' => 'text_style', 'label' => 'Title', 'default_font' => 'headings' ],
+                            'ts:text'   => [ 'type' => 'text_style', 'label' => 'Text' ],
+                    ],
+            ],
+
             'social_links' => [
                     'label'    => 'Social Links',
                     'category' => 'trust',

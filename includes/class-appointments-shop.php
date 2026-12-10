@@ -81,6 +81,8 @@ class Qwoo_Appointments_Shop {
         register_rest_route( self::NS, '/appointments/book', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'rest_book' ] ] + $open );
         register_rest_route( self::NS, '/appointments/manage', [ 'methods' => [ 'GET', 'POST' ], 'callback' => [ __CLASS__, 'rest_manage' ] ] + $open );
         register_rest_route( self::NS, '/appointments/ics', [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_ics' ] ] + $open );
+        // The stop link in ads (/n/<code>): GET asks, POST stops.
+        register_rest_route( self::NS, '/appointments/news', [ 'methods' => [ 'GET', 'POST' ], 'callback' => [ __CLASS__, 'rest_news' ] ] + $open );
         register_rest_route( self::NS, '/appointments/feed', [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_feed' ] ] + $open );
         register_rest_route( self::NS, '/appointments/mine', [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_mine' ], 'permission_callback' => 'qwoo_require_login' ] );
         // Phase 6a: the waitlist, its kept-time link, packages (check a code, buy one).
@@ -136,7 +138,7 @@ class Qwoo_Appointments_Shop {
             // Any active package (also the ones only the owner sells): without one, the booking form hides "Have a package code?".
             'pass_codes' => (bool) array_filter( Qwoo_Appointments::packages(), static fn( $p ) => ( $p['status'] ?? '' ) === 'active' ),
             // Phase 6b: ask for a birthday / "send me news" at booking.
-            'care' => [ 'birthday' => $settings['care']['birthday']['on'] && $settings['care']['birthday']['ask'], 'consent' => $settings['care']['birthday']['on'] || $settings['care']['winback']['on'] ],
+            'care' => [ 'birthday' => $settings['care']['birthday']['on'] && $settings['care']['birthday']['ask'], 'consent' => $settings['care']['birthday']['on'] || $settings['care']['winback']['on'], 'news' => Qwoo_Appointments::news_box( (string) $r->get_param( 'lang' ) ) ],
         ] );
     }
 
@@ -349,7 +351,7 @@ class Qwoo_Appointments_Shop {
                 if ( ! $view['can_move'] ) return self::no_cache( [ 'message' => self::l( 'This booking can\'t be moved online. Please contact us.', 'אי אפשר להזיז את התור הזה באתר. אפשר ליצור איתנו קשר.' ) ], 403 );
                 $done = Qwoo_Appointments::move( (int) $b['id'], Qwoo_Appointments::parse_start( $in['start'] ?? '' ), 'shopper' );
                 if ( is_wp_error( $done ) ) return self::fail( $done );
-            } elseif ( in_array( $act, [ 'form', 'optout', 'optin' ], true ) ) {
+            } elseif ( in_array( $act, [ 'form', 'optout', 'optin', 'news_on' ], true ) ) {
                 // Phase 6b: the form before the visit; stopping the come-back messages.
                 if ( $act === 'form' && self::limited( 'form', 10, 600 ) ) return self::slow_down();
                 $done = Qwoo_Appointments::shopper_care_act( $b, $act, $in );
@@ -360,6 +362,14 @@ class Qwoo_Appointments_Shop {
             $b = Qwoo_Appointments::booking( (int) $b['id'] );
         }
         return self::no_cache( self::shopper_view( $b ) );
+    }
+
+    /** The stop page: no sign-in, nothing personal shown; opening it stops nothing (mail scanners open links too). */
+    public static function rest_news( WP_REST_Request $r ) {
+        if ( self::limited( 'news', 30, 600 ) ) return self::slow_down();
+        $in  = $r->get_method() === 'POST' ? (array) $r->get_json_params() : [];
+        $out = Qwoo_Appointments::news_page( (string) ( $in['t'] ?? $r->get_param( 't' ) ), $r->get_method() === 'POST' && ( $in['action'] ?? '' ) === 'stop' );
+        return is_wp_error( $out ) ? self::fail( $out ) : self::no_cache( $out );
     }
 
     public static function rest_ics( WP_REST_Request $r ) {
