@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  *               news_at   when it last changed
  *               news_log  what happened and when, newest first; only added to, never rewritten
  *               optout    they stopped (it wins over everything; only the customer can come back)
- *               care_ok   the older "send me news" tick: still counts for birthday and win-back only
+ *               care_ok   the older "send me news" tick: kept as history, counts for nothing (Legal, 2026-12-10)
  *   Advertising "time to book again", birthday, win-back and the business's own updates (Openly Bookings).
  *               Each carries the business's name, says it is an ad, and a stop link. No address, no email.
  *   Stop link   <site>/n/<person>-<code>: asks once, no sign-in; stops SMS and email together. Messages
@@ -83,8 +83,6 @@ trait Openly_Bk_News {
         if ( ! empty( $p['optout'] ) ) return false;
         if ( $kind === 'review' ) return true;
         if ( ! $p ) return false;
-        // The tick from before 1.5.0 said "send me news": kept for what it was asked for.
-        if ( ! empty( $p['care_ok'] ) && in_array( $kind, [ 'birthday', 'winback' ], true ) ) return true;
         $news = (int) ( $p['news'] ?? 0 );
         if ( $kind === 'birthday' && ! ( $news & self::$news_bday ) ) return false;
         return (bool) ( $news & ( $channel === 'email' ? self::$news_email : ( $channel === 'sms' ? self::$news_sms : 3 ) ) );

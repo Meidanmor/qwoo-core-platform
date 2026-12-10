@@ -55,7 +55,7 @@ class Openly_Bk {
     // 1.5.0: who agreed to news and offers, the stop link, what every ad carries.
     use Openly_Bk_News;
 
-    const VERSION     = '1.5.0';
+    const VERSION     = '1.5.1';
     const BUSY_TTL    = 120;
     const UNIT        = 300; // 5 minutes
     const PAY         = [ 'free', 'full', 'deposit', 'there' ];

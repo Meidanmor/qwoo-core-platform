@@ -712,7 +712,7 @@ trait Openly_Bk_Care {
         $days = [ $md ];
         if ( $md === '02-28' && ! (int) $local->format( 'L' ) ) $days[] = '02-29';
         $year = $local->format( 'Y' );
-        $rows = self::rows( "SELECT * FROM {people} WHERE birthday IN (%s, %s) AND optout = 0 AND (care_ok = 1 OR news >= 4) AND email <> '' AND {T} LIMIT 100", $days[0], $days[1] ?? $days[0] );
+        $rows = self::rows( "SELECT * FROM {people} WHERE birthday IN (%s, %s) AND optout = 0 AND news >= 4 AND email <> '' AND {T} LIMIT 100", $days[0], $days[1] ?? $days[0] );
         foreach ( $rows as $p ) {
             if ( $budget <= 0 || microtime( true ) > $until ) break;
             $sent = self::sent_of( $p );
