@@ -86,6 +86,8 @@ class Qwoo_Platform_Dashboard {
         'products_import_run'   => 'action_products_import_run',
         'customers_list'        => 'action_customers_list',
         'customer_get'          => 'action_customer_get',
+        'customers_add'         => 'action_customers_add',
+        'customers_add_undo'    => 'action_customers_add_undo',
         'customer_save'         => 'action_customer_save',
         'customer_delete'       => 'action_customer_delete',
         'reviews_list'          => 'action_reviews_list',

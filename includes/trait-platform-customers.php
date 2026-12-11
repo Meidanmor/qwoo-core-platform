@@ -89,6 +89,65 @@ trait Qwoo_Platform_Customers {
         ];
     }
 
+    /**
+     * People from the owner's own list (added by hand, a file, Claude): { rows: [ { name, email, phone, note } ] (500),
+     * dry: 1 = only check }. Someone already here by email or phone is left as they are. Nobody is put on the mailing
+     * list. Returns { total, added, exists, bad, ids, rows: [ { status: new | exists | double | bad, problem, name, phone } ] }.
+     */
+    private static function action_customers_add( array $params ) {
+        $rows = is_array( $params['rows'] ?? null ) ? array_slice( array_values( $params['rows'] ), 0, 500 ) : [];
+        if ( ! $rows ) {
+            return self::bad( 'The list is empty.' );
+        }
+        $country = (string) WC()->countries->get_base_country();
+        $emails  = [];
+        $phones  = [];
+        foreach ( self::customer_groups( true ) as $c ) {
+            $emails[ mb_strtolower( (string) $c['email'] ) ]                      = 'exists';
+            $phones[ Qwoo_Moved_Customers::digits( (string) $c['phone'] ) ] = 'exists';
+        }
+        unset( $emails[''], $phones[''] );
+        $out = [];
+        $new = [];
+        foreach ( $rows as $r ) {
+            $c      = Qwoo_Moved_Customers::clean( $r, $country );
+            $digits = Qwoo_Moved_Customers::digits( $c['phone'] );
+            $status = $c['problem'] !== '' ? 'bad' : ( $emails[ $c['email'] ] ?? ( $phones[ $digits ] ?? 'new' ) );
+            if ( $status === 'new' ) {
+                $new[] = $c;
+                if ( $c['email'] !== '' ) {
+                    $emails[ $c['email'] ] = 'double';
+                }
+                if ( $digits !== '' ) {
+                    $phones[ $digits ] = 'double';
+                }
+            }
+            $out[] = [ 'status' => $status, 'problem' => $c['problem'], 'name' => $c['name'], 'phone' => $c['phone'] ];
+        }
+        $count = static fn( ...$s ) => count( array_filter( $out, static fn( $o ) => in_array( $o['status'], $s, true ) ) );
+        $ids   = [];
+        if ( empty( $params['dry'] ) && $new ) {
+            $ids = Qwoo_Moved_Customers::add( $new );
+            self::keep_moved_notes( $new );
+            if ( ! $ids ) {
+                return self::bad( 'The customers couldn\'t be saved. Please try again.' );
+            }
+        }
+        return [ 'total' => count( $out ), 'added' => empty( $params['dry'] ) ? count( $ids ) : $count( 'new' ), 'exists' => $count( 'exists', 'double' ), 'bad' => $count( 'bad' ), 'ids' => $ids, 'rows' => $out ];
+    }
+
+    /** { ids }: takes back an import (only people the owner added). Their orders or bookings, if any came since, stay. */
+    private static function action_customers_add_undo( array $params ) {
+        $gone = Qwoo_Moved_Customers::remove( is_array( $params['ids'] ?? null ) ? array_slice( $params['ids'], 0, 1000 ) : [] );
+        // The note that came with them, unless the owner changed it since.
+        foreach ( $gone as $row ) {
+            if ( $row['email'] !== '' && (string) $row['note'] !== '' && self::guest_note( $row['email'] ) === $row['note'] ) {
+                self::set_guest_note( $row['email'], '' );
+            }
+        }
+        return [ 'removed' => count( $gone ) ];
+    }
+
     /** { key }: profile, addresses, private note, totals and orders. */
     private static function action_customer_get( array $params ) {
         $customer = self::find_customer( $params['key'] ?? '' );
@@ -119,6 +178,41 @@ trait Qwoo_Platform_Customers {
             } else {
                 $customer['email'] === '' ? Qwoo_Moved_Customers::set_note( (int) $customer['moved'], $note ) : self::set_guest_note( $customer['email'], $note );
             }
+            if ( $customer['email'] !== '' ) {
+                // A note that came with their phone number (customer_full shows it) is this one from now on.
+                Qwoo_Moved_Customers::phone_note( (string) ( self::customer_groups( true )[ $customer['key'] ]['phone'] ?? '' ), true );
+            }
+        }
+
+        // Someone on the owner's own list with no order or booking yet: their name, phone and email can be fixed.
+        if ( ! empty( $customer['moved'] ) && is_array( $f['person'] ?? null ) && isset( self::customer_groups( true )[ $customer['key'] ] ) ) {
+            $c = Qwoo_Moved_Customers::clean( $f['person'], (string) WC()->countries->get_base_country() );
+            if ( trim( (string) ( $f['person']['email'] ?? '' ) ) !== '' && $c['email'] === '' ) {
+                return self::bad( 'Check the email address.' );
+            }
+            if ( trim( (string) ( $f['person']['phone'] ?? '' ) ) !== '' && $c['phone'] === '' ) {
+                return self::bad( 'Check the phone number.' );
+            }
+            if ( $c['problem'] !== '' ) {
+                return self::bad( 'Enter a phone number or an email.' );
+            }
+            foreach ( self::customer_groups( true ) as $key => $g ) {
+                if ( $c['email'] !== '' && $key !== $customer['key'] && mb_strtolower( (string) $g['email'] ) === $c['email'] ) {
+                    return self::bad( 'Another customer already has this email.' );
+                }
+            }
+            if ( $c['email'] !== $customer['email'] ) {
+                // Notes are kept by email: this one follows.
+                $text = $customer['email'] !== '' ? self::guest_note( $customer['email'] ) : (string) ( Qwoo_Moved_Customers::get( (int) $customer['moved'] )['note'] ?? '' );
+                if ( $customer['email'] !== '' ) {
+                    self::set_guest_note( $customer['email'], '' );
+                }
+                Qwoo_Moved_Customers::set_note( (int) $customer['moved'], $text );
+                if ( $c['email'] !== '' && $text !== '' ) {
+                    self::set_guest_note( $c['email'], $text );
+                }
+            }
+            Qwoo_Moved_Customers::set_details( (int) $customer['moved'], $c );
         }
 
         // Details (accounts only): saved when sent.
@@ -203,6 +297,7 @@ trait Qwoo_Platform_Customers {
             self::erase_moved_phone( $customer );
             return 0;
         }
+        $phone  = Qwoo_Moved_Customers::digits( (string) ( self::customer_groups( true )[ $customer['key'] ?? '' ]['phone'] ?? '' ) );
         $orders = self::customer_orders( $customer, -1 );
         foreach ( $orders as $order ) {
             if ( in_array( $order->get_status(), self::$customer_open, true ) ) {
@@ -246,6 +341,12 @@ trait Qwoo_Platform_Customers {
         }
         self::set_guest_note( $customer['email'], '' );
         Qwoo_Moved_Customers::forget( $customer['email'] );
+        // The same person on the owner's own list by phone only: hidden while they had orders, they'd show up again.
+        foreach ( $phone === '' ? [] : Qwoo_Moved_Customers::all() as $m ) {
+            if ( $m['email'] === '' && Qwoo_Moved_Customers::digits( $m['phone'] ) === $phone ) {
+                Qwoo_Moved_Customers::forget( '', (int) $m['id'] );
+            }
+        }
         return count( $orders );
     }
 
@@ -524,12 +625,14 @@ trait Qwoo_Platform_Customers {
             $booked = self::booking_people(); // left out of $out without $bookers, still not "moved" rows
             $emails = array_fill_keys( array_merge( array_column( $out, 'email' ), array_keys( $accounts ), array_keys( $booked ) ), true );
             $phones = [];
+            unset( $emails[''] );
             foreach ( array_merge( array_column( $out, 'phone' ), array_column( $booked, 'phone' ) ) as $phone ) {
                 $phones[ Qwoo_Moved_Customers::digits( (string) $phone ) ] = true;
             }
+            unset( $phones[''] );
             foreach ( $moved as $m ) {
-                // The same person is here already. By phone only when there's no email to tell them by and no note to lose.
-                if ( $m['email'] !== '' ? isset( $emails[ $m['email'] ] ) : ( (string) $m['note'] === '' && isset( $phones[ Qwoo_Moved_Customers::digits( $m['phone'] ) ] ) ) ) {
+                // The same person is here already. By phone only when there's no email to tell them by (customer_full shows their note).
+                if ( $m['email'] !== '' ? isset( $emails[ $m['email'] ] ) : isset( $phones[ Qwoo_Moved_Customers::digits( $m['phone'] ) ] ) ) {
                     continue;
                 }
                 $key         = 'c' . (int) $m['id'];
@@ -537,6 +640,7 @@ trait Qwoo_Platform_Customers {
                     'key'        => $key,
                     'account'    => false,
                     'moved'      => true,
+                    'own'        => (int) $m['id'] > Qwoo_Moved_Customers::OWN, // added in this store, not brought over
                     'name'       => $m['name'],
                     'email'      => $m['email'],
                     'phone'      => $m['phone'],
@@ -751,10 +855,14 @@ trait Qwoo_Platform_Customers {
                 $data['name']  = $customer['name'];
                 $data['phone'] = $customer['phone'];
                 $data['moved'] = true;
+                $data['own']   = (int) $customer['moved'] > Qwoo_Moved_Customers::OWN;
                 if ( $customer['email'] === '' ) {
                     $data['note'] = $customer['note'];
                 }
             }
+        }
+        if ( $data['note'] === '' && empty( $data['moved'] ) ) {
+            $data['note'] = Qwoo_Moved_Customers::phone_note( (string) $data['phone'] ); // came with their number, before they ordered or booked
         }
         $open = count( array_filter( $orders, static fn( $o ) => in_array( $o->get_status(), self::$customer_open, true ) ) );
         return $data + [
