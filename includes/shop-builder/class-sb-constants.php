@@ -3533,6 +3533,34 @@ abstract class Shop_Builder_Constants {
                     ],
             ],
 
+            // Openly Courses (2026-12-11): a course's modules and lessons on its sales page (the product page of a
+            // product that gives access to it). aura CourseOutlineBlock reads /qwoo/v1/courses/outline in the browser.
+            'course_outline' => [
+                    'label'    => 'Course Outline',
+                    'category' => 'shop',
+                    'icon'     => 'school',
+                    'summary'  => 'title',
+                    'fields'   => [
+                            'title'        => [ 'type' => 'text', 'label' => 'Title', 'tab' => 'content', 'default' => '', 'placeholder' => 'What\'s inside' ],
+                            'course'       => [ 'type' => 'text', 'label' => 'Course Address', 'tab' => 'content', 'default' => '', 'placeholder' => 'my-course',
+                                    'help' => 'Empty: the course this product page\'s product gives access to. Or type a course\'s address (Openly Courses → the course → Address).' ],
+                            'open'         => [ 'type' => 'select', 'label' => 'Modules Open At Start', 'tab' => 'content', 'default' => 'first',
+                                    'options' => [ 'first' => 'The first one', 'all' => 'All of them', 'none' => 'None' ] ],
+                            'show_stats'   => [ 'type' => 'toggle', 'label' => 'Show Modules And Lessons Count', 'tab' => 'content', 'default' => true ],
+                            'show_minutes' => [ 'type' => 'toggle', 'label' => 'Show Lesson Length', 'tab' => 'content', 'default' => true ],
+                            'free_label'   => [ 'type' => 'text', 'label' => 'Free Preview Label', 'tab' => 'content', 'default' => '', 'placeholder' => 'Free preview' ],
+                            'card'         => [ 'type' => 'toggle', 'label' => 'In a card', 'tab' => 'style', 'group' => 'Card', 'default' => false ],
+                            'card_bg'      => [ 'type' => 'color', 'label' => 'Card Background', 'tab' => 'style', 'group' => 'Card', 'show_if' => [ 'card' => true ] ],
+                            'line_color'   => [ 'type' => 'color', 'label' => 'Line Color', 'tab' => 'style' ],
+                            'accent_color' => [ 'type' => 'color', 'label' => 'Accent Color', 'tab' => 'style', 'default' => 'global:secondary',
+                                    'help' => 'The "Free preview" label and the Start learning button.' ],
+                            'ts:title'  => [ 'type' => 'text_style', 'label' => 'Title', 'default_font' => 'headings' ],
+                            'ts:module' => [ 'type' => 'text_style', 'label' => 'Module Names' ],
+                            'ts:lesson' => [ 'type' => 'text_style', 'label' => 'Lessons' ],
+                            'ts:meta'   => [ 'type' => 'text_style', 'label' => 'Count Line' ],
+                    ],
+            ],
+
             // Openly Bookings booking page parts (2026-12-03, design round). 'kinds' => [ 'bookings' ]: only a bookings
             // business's builder offers them (BlockPicker, the AI). Their live parts (services, hours, next free time,
             // staff, contact) come from the business in the booking app (aura src/components/blocks/bk/*).

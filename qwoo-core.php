@@ -124,6 +124,8 @@ require_once QWOO_PATH . 'includes/trait-platform-product-tools.php';
 require_once QWOO_PATH . 'includes/class-product-extras.php';
 require_once QWOO_PATH . 'includes/class-product-fields.php';
 require_once QWOO_PATH . 'includes/class-model-3d.php';
+// Openly Courses (2026-12-11): courses sold as products, lessons, access, progress.
+require_once QWOO_PATH . 'includes/class-courses.php';
 require_once QWOO_PATH . 'includes/class-zero-price.php';
 require_once QWOO_PATH . 'includes/class-sample-products.php';
 require_once QWOO_PATH . 'includes/class-shop-mode.php';
