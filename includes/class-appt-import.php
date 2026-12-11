@@ -18,7 +18,9 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  *                     a platform payment number becomes a note), people still waiting for a place
  *   forms, signed, people  phase 6b: the owner's forms, the signed copies (answers + signature), people
  *                     (birthday, news consent, messages stopped, no-shows forgiven, what was sent once)
- * Answers { services, staff, bookings, slots, packages, passes, waitlist, forms, signed, people } counts.
+ *   customers         people with no booking to find them by (added by hand, or only a phone number):
+ *                     [ { id, email, phone, name, tags, note, created } ], see Qwoo_Moved_Customers
+ * Answers { services, staff, bookings, slots, packages, passes, waitlist, forms, signed, people, customers } counts.
  */
 class Qwoo_Appt_Import {
 
@@ -45,7 +47,7 @@ class Qwoo_Appt_Import {
             return new WP_Error( 'qwoo_appt_import', 'Appointments aren\'t installed on this store.', [ 'status' => 409 ] );
         }
         Qwoo_Appointments::maybe_install();
-        $out = [ 'services' => 0, 'staff' => 0, 'bookings' => 0, 'slots' => 0, 'packages' => 0, 'passes' => 0, 'waitlist' => 0, 'forms' => 0, 'signed' => 0, 'people' => 0 ];
+        $out = [ 'services' => 0, 'staff' => 0, 'bookings' => 0, 'slots' => 0, 'packages' => 0, 'passes' => 0, 'waitlist' => 0, 'forms' => 0, 'signed' => 0, 'people' => 0, 'customers' => 0 ];
 
         if ( is_array( $p['legacy'] ?? null ) && preg_match( '/^[a-f0-9]{64}$/', (string) ( $p['legacy']['secret'] ?? '' ) ) ) {
             $old = get_option( 'qwoo_appt_legacy_secret', [] );
@@ -106,6 +108,12 @@ class Qwoo_Appt_Import {
                 if ( ! $row || (int) $row['id'] <= 0 ) continue;
                 if ( $wpdb->replace( $port->table( $kind ), $row ) !== false ) $out[ $kind ]++;
             }
+        }
+
+        if ( ! empty( $p['customers'] ) && is_array( $p['customers'] ) ) {
+            $kept             = Qwoo_Moved_Customers::import( $p['customers'] );
+            $out['customers'] = count( $kept );
+            Qwoo_Platform_Dashboard::keep_moved_notes( $kept );
         }
 
         $ids = [];

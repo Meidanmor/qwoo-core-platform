@@ -54,7 +54,7 @@ trait Qwoo_Platform_Customers {
         }
         $rows = array_values( array_filter( $all, static function ( $c ) use ( $search, $filter ) {
             if ( $filter === 'accounts' && ! $c['account'] ) return false;
-            if ( $filter === 'guests' && $c['account'] ) return false;
+            if ( $filter === 'guests' && ( $c['account'] || ! empty( $c['moved'] ) ) ) return false;
             if ( $filter === 'repeat' && $c['orders'] < 2 ) return false;
             if ( $search === '' ) return true;
             $digits = preg_replace( '/\D/', '', $search );
@@ -117,7 +117,7 @@ trait Qwoo_Platform_Customers {
             if ( $customer['account'] ) {
                 $note === '' ? delete_user_meta( $customer['user'], self::$customer_note_meta ) : update_user_meta( $customer['user'], self::$customer_note_meta, $note );
             } else {
-                self::set_guest_note( $customer['email'], $note );
+                $customer['email'] === '' ? Qwoo_Moved_Customers::set_note( (int) $customer['moved'], $note ) : self::set_guest_note( $customer['email'], $note );
             }
         }
 
@@ -175,7 +175,7 @@ trait Qwoo_Platform_Customers {
         if ( is_wp_error( $customer ) ) {
             return $customer;
         }
-        if ( self::customer_upcoming_bookings( $customer['email'] ) ) {
+        if ( self::customer_upcoming_bookings( $customer['email'], (string) ( $customer['phone'] ?? '' ) ) ) {
             return self::bad( 'This customer has upcoming bookings. Cancel them in Appointments first.' );
         }
         $result = self::erase_customer( $customer );
@@ -198,6 +198,11 @@ trait Qwoo_Platform_Customers {
      * while an order is processing or on hold.
      */
     public static function erase_customer( array $customer ) {
+        if ( $customer['email'] === '' ) {
+            // Only a phone number (brought over from Openly Bookings): no orders to clean; every lookup below is by email.
+            self::erase_moved_phone( $customer );
+            return 0;
+        }
         $orders = self::customer_orders( $customer, -1 );
         foreach ( $orders as $order ) {
             if ( in_array( $order->get_status(), self::$customer_open, true ) ) {
@@ -240,7 +245,53 @@ trait Qwoo_Platform_Customers {
             }
         }
         self::set_guest_note( $customer['email'], '' );
+        Qwoo_Moved_Customers::forget( $customer['email'] );
         return count( $orders );
+    }
+
+    /** Someone known only by a phone number: their row, what Appointments keeps about them, and their name on past bookings. */
+    private static function erase_moved_phone( array $customer ) {
+        global $wpdb;
+        Qwoo_Moved_Customers::forget( '', (int) $customer['moved'] );
+        $where = self::customer_phone_where( (string) $customer['phone'] );
+        if ( $where === '' || self::customer_bookings_table() === '' ) {
+            return;
+        }
+        $port = Qwoo_Appointments::port();
+        $wpdb->query( 'UPDATE ' . self::customer_bookings_table() . " SET name = '', phone = '', answers = '', note = '' WHERE $where" ); // phpcs:ignore
+        $wpdb->query( 'UPDATE ' . $port->table( 'signed' ) . " SET name = '', phone = '', answers = '', signature = '', status = 'erased' WHERE $where" ); // phpcs:ignore
+        $wpdb->query( 'DELETE FROM ' . $port->table( 'people' ) . " WHERE $where" ); // phpcs:ignore
+    }
+
+    /** SQL for Appointments rows with this phone number and no email ('' when the number is too short to tell by). */
+    private static function customer_phone_where( $phone ) {
+        global $wpdb;
+        $digits = Qwoo_Moved_Customers::digits( $phone );
+        $plain  = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,'-',''),' ',''),'+',''),'(',''),')',''),'.','')";
+        return $digits === '' ? '' : $wpdb->prepare( "email = '' AND $plain LIKE %s", '%' . $wpdb->esc_like( $digits ) ); // phpcs:ignore
+    }
+
+    /** Notes that came with people from Openly Bookings: kept where this store keeps notes by email, never over one that's there. */
+    public static function keep_moved_notes( array $rows ) {
+        $notes = get_option( self::$customer_notes_key, [] );
+        $notes = is_array( $notes ) ? $notes : [];
+        $was   = count( $notes );
+        foreach ( $rows as $r ) {
+            if ( $r['email'] === '' || $r['note'] === '' ) {
+                continue;
+            }
+            $user = get_user_by( 'email', $r['email'] );
+            if ( $user && array_intersect( self::$customer_roles, (array) $user->roles ) ) {
+                if ( (string) get_user_meta( $user->ID, self::$customer_note_meta, true ) === '' ) {
+                    update_user_meta( $user->ID, self::$customer_note_meta, $r['note'] );
+                }
+            } elseif ( empty( $notes[ md5( $r['email'] ) ] ) ) {
+                $notes[ md5( $r['email'] ) ] = $r['note'];
+            }
+        }
+        if ( count( $notes ) !== $was ) {
+            update_option( self::$customer_notes_key, array_slice( $notes, -5000, null, true ), false );
+        }
     }
 
     /* ---------------- helpers ---------------- */
@@ -297,13 +348,14 @@ trait Qwoo_Platform_Customers {
     }
 
     /** Whether someone has a booking still to come (waiting for the owner or confirmed). */
-    private static function customer_upcoming_bookings( $email ) {
+    private static function customer_upcoming_bookings( $email, $phone = '' ) {
+        global $wpdb;
         $table = self::customer_bookings_table();
-        if ( $table === '' || $email === '' ) {
+        $where = $email !== '' ? $wpdb->prepare( 'LOWER(email) = %s', mb_strtolower( $email ) ) : self::customer_phone_where( $phone );
+        if ( $table === '' || $where === '' ) {
             return false;
         }
-        global $wpdb;
-        return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $table WHERE LOWER(email) = %s AND status IN ('requested','confirmed') AND start_utc > %s", mb_strtolower( $email ), gmdate( 'Y-m-d H:i:s' ) ) ); // phpcs:ignore
+        return (bool) $wpdb->get_var( "SELECT COUNT(*) FROM $table WHERE $where AND status IN ('requested','confirmed') AND start_utc > '" . gmdate( 'Y-m-d H:i:s' ) . "'" ); // phpcs:ignore
     }
 
     /** A customer's latest bookings (by email, and an account's own), newest first, for the customer page. */
@@ -315,7 +367,10 @@ trait Qwoo_Platform_Customers {
         global $wpdb;
         $where = $customer['account']
             ? $wpdb->prepare( 'LOWER(email) = %s OR customer_id = %d', $customer['email'], (int) $customer['user'] )
-            : $wpdb->prepare( 'LOWER(email) = %s', $customer['email'] );
+            : ( $customer['email'] !== '' ? $wpdb->prepare( 'LOWER(email) = %s', $customer['email'] ) : self::customer_phone_where( (string) ( $customer['phone'] ?? '' ) ) );
+        if ( $where === '' ) {
+            return [];
+        }
         $in   = "'" . implode( "','", self::$customer_booked ) . "'";
         $rows = (array) $wpdb->get_results( "SELECT id, service_id, start_utc, status, price, currency FROM $table WHERE ($where) AND status IN ($in) ORDER BY start_utc DESC LIMIT " . (int) $limit, ARRAY_A ); // phpcs:ignore
         $names = [];
@@ -341,6 +396,8 @@ trait Qwoo_Platform_Customers {
      * Every customer: [ key => { key, account, user, name, email, phone,
      * orders, spent, first, last, registered } ] (dates as timestamps).
      * With $bookers, people who only booked too ({ booker: true, bookings }).
+     * Last, people brought over from Openly Bookings who aren't any of these
+     * ({ moved: true }, key c<id>).
      */
     private static function customer_groups( $bookers = false ) {
         $groups = [];
@@ -461,6 +518,37 @@ trait Qwoo_Platform_Customers {
                 ];
             }
         }
+
+        $moved = Qwoo_Moved_Customers::all();
+        if ( $moved ) {
+            $booked = self::booking_people(); // left out of $out without $bookers, still not "moved" rows
+            $emails = array_fill_keys( array_merge( array_column( $out, 'email' ), array_keys( $accounts ), array_keys( $booked ) ), true );
+            $phones = [];
+            foreach ( array_merge( array_column( $out, 'phone' ), array_column( $booked, 'phone' ) ) as $phone ) {
+                $phones[ Qwoo_Moved_Customers::digits( (string) $phone ) ] = true;
+            }
+            foreach ( $moved as $m ) {
+                // The same person is here already. By phone only when there's no email to tell them by and no note to lose.
+                if ( $m['email'] !== '' ? isset( $emails[ $m['email'] ] ) : ( (string) $m['note'] === '' && isset( $phones[ Qwoo_Moved_Customers::digits( $m['phone'] ) ] ) ) ) {
+                    continue;
+                }
+                $key         = 'c' . (int) $m['id'];
+                $out[ $key ] = [
+                    'key'        => $key,
+                    'account'    => false,
+                    'moved'      => true,
+                    'name'       => $m['name'],
+                    'email'      => $m['email'],
+                    'phone'      => $m['phone'],
+                    'registered' => 0,
+                    'orders'     => 0,
+                    'paid'       => 0,
+                    'spent'      => 0,
+                    'first'      => 0,
+                    'last'       => (int) strtotime( $m['created'] . ' UTC' ),
+                ];
+            }
+        }
         return $out;
     }
 
@@ -571,11 +659,25 @@ trait Qwoo_Platform_Customers {
             }
             return [ 'key' => $key, 'account' => false, 'user' => 0, 'email' => $email ];
         }
+        if ( preg_match( '/^c(\d{1,10})$/', $key, $m ) ) {
+            $row = Qwoo_Moved_Customers::get( (int) $m[1] );
+            if ( ! $row ) {
+                return $gone;
+            }
+            $user = $row['email'] !== '' ? get_user_by( 'email', $row['email'] ) : null;
+            if ( $user && array_intersect( self::$customer_roles, (array) $user->roles ) ) {
+                return [ 'key' => 'u' . $user->ID, 'account' => true, 'user' => (int) $user->ID, 'email' => $row['email'] ];
+            }
+            return [ 'key' => $key, 'account' => false, 'user' => 0, 'email' => $row['email'], 'moved' => (int) $row['id'], 'phone' => $row['phone'], 'name' => $row['name'], 'note' => (string) $row['note'] ];
+        }
         return $gone;
     }
 
     /** A customer's orders, newest first: an account's own, plus any placed as a guest with its email. */
     private static function customer_orders( array $customer, $limit = 100 ) {
+        if ( $customer['email'] === '' && ! $customer['account'] ) {
+            return []; // only a phone number: an empty email would match every order without one
+        }
         $args   = [ 'type' => 'shop_order', 'limit' => $limit, 'orderby' => 'date', 'order' => 'DESC', 'status' => array_keys( wc_get_order_statuses() ) ];
         $orders = [];
         if ( $customer['account'] ) {
@@ -597,7 +699,7 @@ trait Qwoo_Platform_Customers {
         if ( ! $stats && ! $customer['account'] ) {
             // Any guest key gives the same customer: find the row by email.
             foreach ( $groups as $g ) {
-                if ( ! $g['account'] && $g['email'] === $customer['email'] ) {
+                if ( ! $g['account'] && $customer['email'] !== '' && $g['email'] === $customer['email'] ) {
                     $stats = $g;
                     break;
                 }
@@ -645,6 +747,13 @@ trait Qwoo_Platform_Customers {
                 $data['name']   = $booked['name'];
                 $data['phone']  = $booked['phone'];
                 $data['booker'] = true;
+            } elseif ( ! $latest && ! empty( $customer['moved'] ) ) {
+                $data['name']  = $customer['name'];
+                $data['phone'] = $customer['phone'];
+                $data['moved'] = true;
+                if ( $customer['email'] === '' ) {
+                    $data['note'] = $customer['note'];
+                }
             }
         }
         $open = count( array_filter( $orders, static fn( $o ) => in_array( $o->get_status(), self::$customer_open, true ) ) );
