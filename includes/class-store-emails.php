@@ -40,6 +40,8 @@ class Qwoo_Store_Emails {
             'back_in_stock'             => [ 'name' => 'Back in stock', 'when' => 'When a product someone asked about returns', 'group' => 'customer', 'kind' => 'stock' ],
             'review_request'            => [ 'name' => 'Review request', 'when' => 'After an order is completed', 'group' => 'customer', 'kind' => 'review' ],
             'gift_card'                 => [ 'name' => 'Gift card', 'when' => 'On the day a gift card is sent to its recipient', 'group' => 'customer', 'kind' => 'gift', 'lock' => true ],
+            // Cashback (Qwoo_Cashback): to the shopper when credit reaches their account.
+            'credit_added'              => [ 'name' => 'Credit added', 'when' => 'When cashback or credit you add reaches a customer\'s account', 'group' => 'customer', 'kind' => 'credit' ],
             'gift_card_bounced'         => [ 'name' => 'Gift card not delivered', 'when' => 'When a gift card\'s email can\'t be delivered (to the buyer)', 'group' => 'customer', 'kind' => 'gift_notice' ],
             'booking_confirmed'         => [ 'name' => 'Booking confirmed', 'when' => 'When someone books a time (or pays for it)', 'group' => 'customer', 'kind' => 'booking' ],
             'booking_reminder'          => [ 'name' => 'Booking reminder', 'when' => 'Before a booking (Appointments → Settings → Reminders)', 'group' => 'customer', 'kind' => 'booking' ],
@@ -272,6 +274,9 @@ class Qwoo_Store_Emails {
             ];
         } elseif ( $id === 'gift_card_bounced' ) {
             $rows[] = $button( self::l( 'Go to the store', 'לחנות' ), 'shop' );
+        } elseif ( $def['kind'] === 'credit' ) {
+            $rows[] = $text( self::l( 'Your credit now: {credit_balance}. It\'s valid until {credit_expiry}, and it\'s used at checkout when you\'re signed in.', 'הקרדיט שלך עכשיו: {credit_balance}. הוא בתוקף עד {credit_expiry}, ומשמש בקופה כשמחוברים לחשבון.' ) );
+            $rows[] = $button( self::l( 'Shop with your credit', 'לקנייה עם הקרדיט' ), 'shop' );
         } elseif ( $def['kind'] === 'care' ) {
             // The owner's text (Appointments → Settings), filled in for the customer, and the link.
             $rows[] = $text( '{care_text}' );
@@ -328,6 +333,7 @@ class Qwoo_Store_Emails {
             case 'back_in_stock':             return [ 'title' => self::l( 'It\'s back', 'זה חזר למלאי' ), 'text' => self::l( 'Good news: {product_name} is back in stock at {store_name}. Get it before it\'s gone again.', 'חדשות טובות: {product_name} חזר למלאי ב{store_name}. כדאי למהר לפני שייגמר שוב.' ) ];
             case 'review_request':            return [ 'title' => self::l( 'How was your order?', 'איך הייתה ההזמנה?' ), 'text' => self::l( 'Thank you for your order from {store_name}. We\'d love to hear what you think. It only takes a minute:', 'תודה על ההזמנה מ{store_name}. נשמח לשמוע מה דעתך. זה לוקח רק דקה:' ) ];
             case 'gift_card':                 return [ 'title' => self::l( '{sender_name} sent you a {store_name} gift card', '{sender_name} שלחו לך כרטיס מתנה מ{store_name}' ), 'text' => '' ];
+            case 'credit_added':              return [ 'title' => self::l( 'You have {credit_amount} credit', 'קיבלת {credit_amount} קרדיט' ), 'text' => self::l( 'Hi {first_name}, {credit_amount} credit was added to your account at {store_name}.', 'היי {first_name}, {credit_amount} קרדיט נוסף לחשבון שלך ב{store_name}.' ) ];
             case 'gift_card_bounced':         return [ 'title' => self::l( 'We couldn\'t deliver your gift card', 'לא הצלחנו למסור את כרטיס המתנה שלך' ), 'text' => self::l( 'Hi {first_name}, the gift card for {recipient_name} couldn\'t be delivered to {recipient_email}. Reply to this email with the right address and we\'ll send it again.', 'היי {first_name}, לא הצלחנו למסור את כרטיס המתנה של {recipient_name} לכתובת {recipient_email}. אפשר להשיב למייל הזה עם הכתובת הנכונה ונשלח אותו שוב.' ) ];
             case 'booking_confirmed':         return [ 'title' => self::l( 'See you soon, {first_name}', 'נתראה בקרוב, {first_name}' ), 'text' => self::l( 'Your booking for {service_name} is confirmed.', 'התור שלך ל{service_name} נקבע.' ) ];
             case 'booking_reminder':          return [ 'title' => self::l( 'See you {booking_date}', 'נתראה {booking_date}' ), 'text' => self::l( 'A reminder of your booking for {service_name} at {booking_time}.', 'תזכורת לתור שלך ל{service_name} בשעה {booking_time}.' ) ];
@@ -466,6 +472,9 @@ class Qwoo_Store_Emails {
             '{customer_name}'   => (string) ( $args['customer_name'] ?? '' ),
             '{care_text}'       => (string) ( $args['care_text'] ?? '' ),
             '{care_button}'     => (string) ( $args['care_button'] ?? '' ),
+            '{credit_amount}'   => (string) ( $args['credit_amount'] ?? '' ),
+            '{credit_balance}'  => (string) ( $args['credit_balance'] ?? '' ),
+            '{credit_expiry}'   => (string) ( $args['credit_expiry'] ?? '' ),
         ];
         if ( ! $order && isset( $args['first_name'] ) ) $out['{first_name}'] = (string) $args['first_name'];
         if ( $order ) {
@@ -679,6 +688,9 @@ class Qwoo_Store_Emails {
                 $blocks = [ 'gift_header', 'gift_card', 'gift_message', 'gift_button' ];
                 $targets = [ 'shop' ];
                 break;
+            case 'credit':
+                $tokens = [ 'first_name', 'credit_amount', 'credit_balance', 'credit_expiry', 'store_name' ];
+                break;
             case 'gift_notice':
                 $tokens = [ 'first_name', 'recipient_name', 'recipient_email', 'store_name' ];
                 $targets = [ 'shop' ];
@@ -817,6 +829,9 @@ class Qwoo_Store_Emails {
         ];
         if ( in_array( $def['kind'], [ 'gift', 'gift_notice' ], true ) ) {
             $args += [ 'recipient_name' => 'Noa', 'recipient_email' => 'noa@example.com', 'sender_name' => self::l( 'Dana and Yoni', 'דנה ויוני' ), 'gift_amount' => html_entity_decode( wp_strip_all_tags( wc_price( 200 ) ), ENT_QUOTES ) ];
+        }
+        if ( $def['kind'] === 'credit' ) {
+            $args += [ 'first_name' => 'Dana', 'credit_amount' => html_entity_decode( wp_strip_all_tags( wc_price( 42.9 ) ), ENT_QUOTES ), 'credit_balance' => html_entity_decode( wp_strip_all_tags( wc_price( 64.5 ) ), ENT_QUOTES ), 'credit_expiry' => wp_date( get_option( 'date_format' ), strtotime( '+12 months' ) ) ];
         }
         if ( $def['kind'] === 'booking' ) {
             $when  = strtotime( '+2 days 10:00' );

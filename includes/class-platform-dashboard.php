@@ -2902,6 +2902,9 @@ class Qwoo_Platform_Dashboard {
                     'requires'    => (string) $method->get_instance_option( 'requires', '' ),
                     // Our own rules, applied by Qwoo_Cart_Extras::package_rates.
                     'free_from'   => (string) $method->get_instance_option( 'qwoo_free_from', '' ),
+                    // Discount for signed-in shoppers: percent off, from this cart amount (Qwoo_Cart_Extras::package_rates).
+                    'member_pct'  => (string) $method->get_instance_option( 'qwoo_member_pct', '' ),
+                    'member_min'  => (string) $method->get_instance_option( 'qwoo_member_min', '' ),
                     'pickup_address' => $method->id === 'local_pickup' ? (string) $method->get_instance_option( 'qwoo_pickup_address', '' ) : '',
                     'hide'        => array_values( array_map( 'intval', array_filter( explode( ',', (string) $method->get_instance_option( 'qwoo_hide', '' ) ) ) ) ),
                     'editable'    => in_array( $method->id, self::SHIPPING_METHODS, true ),
@@ -3005,6 +3008,21 @@ class Qwoo_Platform_Dashboard {
                     return self::bad( 'The "free from" amount must be a number, like 300.' );
                 }
                 $settings['qwoo_free_from'] = ( $from !== '' && (float) $from > 0 ) ? $from : '';
+            }
+            // Signed-in shoppers' discount: saved only when sent (older callers keep what's saved).
+            if ( array_key_exists( 'member_pct', $params ) ) {
+                $pct = trim( (string) $params['member_pct'] );
+                if ( $pct !== '' && ( ! is_numeric( $pct ) || (float) $pct < 0 || (float) $pct > 100 ) ) {
+                    return self::bad( 'The discount for signed-in shoppers must be a percent from 1 to 100.' );
+                }
+                $settings['qwoo_member_pct'] = ( $pct !== '' && (float) $pct > 0 ) ? (string) round( (float) $pct, 2 ) : '';
+            }
+            if ( array_key_exists( 'member_min', $params ) ) {
+                $min = self::price( $params['member_min'] );
+                if ( $min === null ) {
+                    return self::bad( 'The minimum order for the signed-in discount must be a number, like 150.' );
+                }
+                $settings['qwoo_member_min'] = ( $min !== '' && (float) $min > 0 ) ? $min : '';
             }
         }
         // Local pickup: where to collect the order (shown at checkout and in order emails).

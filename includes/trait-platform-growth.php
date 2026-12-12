@@ -127,6 +127,22 @@ trait Qwoo_Platform_Growth {
             case 'gc_update':
             case 'gc_preview':
                 return Qwoo_Gift_Cards::dashboard( $op, $p, 'owner' );
+            /* Cashback (Qwoo_Cashback): Marketing → Cashback, and a customer's credit (their page). */
+            case 'cb_get':
+                return Qwoo_Cashback::dashboard_state();
+            case 'cb_save':
+                return Qwoo_Cashback::save( $p );
+            case 'cb_customer':
+            case 'cb_adjust':
+                $customer = self::find_customer( $p['key'] ?? '' );
+                if ( is_wp_error( $customer ) ) return $customer;
+                if ( empty( $customer['account'] ) || empty( $customer['user'] ) ) {
+                    if ( $op === 'cb_customer' ) return [ 'account' => false, 'on' => (bool) Qwoo_Cashback::settings()['on'] ];
+                    return new WP_Error( 'cb', 'Only customers with an account can have credit.' );
+                }
+                if ( $op === 'cb_customer' ) return Qwoo_Cashback::customer( (int) $customer['user'] );
+                // The AI's changes (after the owner's OK) start their reason with "AI: ", like gift cards.
+                return Qwoo_Cashback::adjust( (int) $customer['user'], $p, strpos( (string) ( $p['reason'] ?? '' ), 'AI: ' ) === 0 ? 'ai' : 'owner' );
             /* From the platform: a bounce or a complaint (or a gift card email's delivery: ref gc-<id>). */
             case 'email_event':
                 if ( preg_match( '/^gc-\d+$/', (string) ( $p['ref'] ?? '' ) ) ) {

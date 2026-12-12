@@ -27,6 +27,10 @@ use Automattic\WooCommerce\StoreApi\Schemas\V1\ProductSchema;
  * the growth action's gc_* operations), with each use and email event.
  * Delivered and bounced come from Resend through the platform (the email's
  * tag gc-<id>); opened from a pixel, like marketing emails.
+ *
+ * Cashback credit (Qwoo_Cashback) uses the same cards: one hidden card per
+ * account (kind = 'credit'), paid out by allocate() before the gift card codes,
+ * and left out of Marketing → Gift cards, exports and My account → Gift cards.
  */
 class Qwoo_Gift_Cards {
 
@@ -115,6 +119,7 @@ class Qwoo_Gift_Cards {
         dbDelta( "CREATE TABLE $cards (
         id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
         code VARCHAR(20) NOT NULL,
+        kind VARCHAR(8) NOT NULL DEFAULT 'gift',
         status VARCHAR(10) NOT NULL DEFAULT 'scheduled',
         amount DECIMAL(14,4) NOT NULL DEFAULT 0,
         balance DECIMAL(14,4) NOT NULL DEFAULT 0,
@@ -148,7 +153,8 @@ class Qwoo_Gift_Cards {
         KEY due (status, send_at),
         KEY order_id (order_id),
         KEY to_email (to_email),
-        KEY buyer_email (buyer_email)
+        KEY buyer_email (buyer_email),
+        KEY kind_customer (kind, customer_id)
         ) $charset;" );
         dbDelta( "CREATE TABLE $log (
         id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -163,6 +169,7 @@ class Qwoo_Gift_Cards {
         KEY card_id (card_id),
         KEY order_id (order_id)
         ) $charset;" );
+        if ( class_exists( 'Qwoo_Cashback' ) ) Qwoo_Cashback::install_tables();
     }
 
     private static function log( int $card_id, string $type, ?float $amount = null, int $order_id = 0, string $note = '', string $who = '' ): void {
@@ -631,10 +638,16 @@ class Qwoo_Gift_Cards {
         $out   = [];
         $sum   = 0.0;
         foreach ( self::$alloc as $a ) {
+            if ( ! empty( $a['credit'] ) ) continue; // the account's credit: extensions.qwoo_giftcard.credit
             $out[] = [ 'code' => $a['code'], 'last4' => substr( $a['code'], -4 ), 'amount' => $minor( $a['amount'] ), 'balance' => $minor( $a['balance'] ) ];
             $sum  += $a['amount'];
         }
-        return [ 'applied' => $out, 'total' => $minor( $sum ) ];
+        $res = [ 'applied' => $out, 'total' => $minor( $sum ) ];
+        if ( class_exists( 'Qwoo_Cashback' ) ) {
+            $credit = Qwoo_Cashback::cart_info( self::$alloc, WC()->cart );
+            if ( $credit ) $res['credit'] = $credit;
+        }
+        return $res;
     }
 
     private static function codes(): array {
@@ -653,6 +666,10 @@ class Qwoo_Gift_Cards {
     /** cart/extensions { namespace: qwoo-giftcard, data: { action: apply | remove, code } }. */
     public static function cart_update( $data ) {
         $data   = is_array( $data ) ? $data : [];
+        if ( ( $data['action'] ?? '' ) === 'credit' ) {
+            if ( class_exists( 'Qwoo_Cashback' ) ) Qwoo_Cashback::cart_update( $data );
+            return;
+        }
         $code   = self::normal_code( (string) ( $data['code'] ?? '' ) );
         $codes  = self::codes();
         if ( ( $data['action'] ?? '' ) === 'remove' ) {
@@ -691,10 +708,18 @@ class Qwoo_Gift_Cards {
     }
 
     /** The cards in the cart and what each pays, in order; drops codes that stopped working. */
-    private static function allocate( float $payable ): array {
+    private static function allocate( float $payable, float $products = 0.0, int $user = 0 ): array {
         $codes = self::codes();
         $keep  = [];
         $out   = [];
+        // Cashback credit pays first (up to the owner's share of the products), then the cards.
+        if ( $user > 0 && class_exists( 'Qwoo_Cashback' ) ) {
+            $credit = Qwoo_Cashback::for_cart( $user, $products, $payable );
+            if ( $credit ) {
+                $out[]   = $credit;
+                $payable = self::round( $payable - $credit['amount'] );
+            }
+        }
         foreach ( $codes as $code ) {
             $card = self::by_code( $code );
             if ( ! $card || ! self::usable( $card ) ) continue;
@@ -707,6 +732,11 @@ class Qwoo_Gift_Cards {
         return $out;
     }
 
+    /** The cart's products after discounts (with tax), without gift card lines: what cashback counts. */
+    public static function cart_products( WC_Cart $cart ): float {
+        return max( 0.0, (float) $cart->get_cart_contents_total() + (float) $cart->get_cart_contents_tax() - self::gift_lines_total( $cart ) );
+    }
+
     private static function gift_lines_total( WC_Cart $cart ): float {
         $sum = 0.0;
         foreach ( $cart->get_cart() as $item ) {
@@ -717,9 +747,10 @@ class Qwoo_Gift_Cards {
 
     public static function cart_total( $total, $cart ) {
         self::$alloc = [];
-        if ( ! $cart instanceof WC_Cart || ! self::codes() ) return $total;
+        $user = get_current_user_id();
+        if ( ! $cart instanceof WC_Cart || ( ! self::codes() && ! $user ) ) return $total;
         $shipping    = (float) $cart->get_shipping_total() + (float) $cart->get_shipping_tax();
-        self::$alloc = self::allocate( self::payable( (float) $total, self::gift_lines_total( $cart ), $shipping ) );
+        self::$alloc = self::allocate( self::payable( (float) $total, self::gift_lines_total( $cart ), $shipping ), self::cart_products( $cart ), $user );
         $paid        = array_sum( array_column( self::$alloc, 'amount' ) );
         return max( 0, self::round( (float) $total - $paid ) );
     }
@@ -757,12 +788,16 @@ class Qwoo_Gift_Cards {
         if ( ! $order instanceof WC_Order ) return;
         $used = $order->get_meta( self::USED_META );
         if ( $order->get_status() === 'checkout-draft' && WC()->cart ) {
-            $gift = 0.0;
+            $gift     = 0.0;
+            $products = 0.0;
             foreach ( $order->get_items() as $item ) {
                 if ( $item->get_meta( self::ORDER_ITEM ) ) $gift += (float) $item->get_total() + (float) $item->get_total_tax();
+                elseif ( $item instanceof WC_Order_Item_Product ) $products += (float) $item->get_total() + (float) $item->get_total_tax();
             }
             $shipping = (float) $order->get_shipping_total() + (float) $order->get_shipping_tax();
-            $used     = array_map( static fn( $a ) => [ 'id' => $a['id'], 'last4' => substr( $a['code'], -4 ), 'amount' => $a['amount'] ], self::allocate( self::payable( (float) $order->get_total(), $gift, $shipping ) ) );
+            // Credit only for the shopper's own account.
+            $user     = (int) $order->get_customer_id() === get_current_user_id() ? get_current_user_id() : 0;
+            $used     = array_map( static fn( $a ) => [ 'id' => $a['id'], 'last4' => ! empty( $a['credit'] ) ? '' : substr( $a['code'], -4 ), 'amount' => $a['amount'], 'credit' => ! empty( $a['credit'] ) ], self::allocate( self::payable( (float) $order->get_total(), $gift, $shipping ), $products, $user ) );
             $used     = array_values( array_filter( $used, static fn( $a ) => $a['amount'] > 0 ) );
             if ( $used ) $order->update_meta_data( self::USED_META, $used );
             else $order->delete_meta_data( self::USED_META );
@@ -777,6 +812,8 @@ class Qwoo_Gift_Cards {
         if ( ! $order instanceof WC_Order ) return;
         $ok = self::take_for( $order );
         if ( ! $ok ) {
+            $credit = (bool) array_filter( (array) ( $order->get_meta( self::USED_META ) ?: [] ), static fn( $u ) => ! empty( $u['credit'] ) );
+            if ( $credit ) throw new RouteException( 'qwoo_giftcard_changed', esc_html( self::l( 'Your credit changed. Check your order and try again.', 'הקרדיט שלך השתנה. כדאי לבדוק את ההזמנה ולנסות שוב.' ) ), 409 );
             throw new RouteException( 'qwoo_giftcard_changed', esc_html( self::l( 'A gift card\'s balance changed. Check your order and try again.', 'היתרה של כרטיס מתנה השתנתה. כדאי לבדוק את ההזמנה ולנסות שוב.' ) ), 409 );
         }
     }
@@ -809,6 +846,8 @@ class Qwoo_Gift_Cards {
         }
         $order->update_meta_data( self::TAKEN_META, $done );
         $order->save_meta_data();
+        // Cashback credit keeps its own history and lots (Qwoo_Cashback::on_moved).
+        foreach ( $done as $did => $amount ) do_action( 'qwoo_gc_moved', (int) $did, -$amount, $order );
         return true;
     }
 
@@ -821,6 +860,7 @@ class Qwoo_Gift_Cards {
         foreach ( $taken as $id => $amount ) {
             $wpdb->query( $wpdb->prepare( 'UPDATE ' . self::cards_table() . ' SET balance = balance + %f, updated_at = %s WHERE id = %d', $amount, $now, (int) $id ) );
             self::log( (int) $id, 'returned', (float) $amount, $order->get_id(), $why );
+            do_action( 'qwoo_gc_moved', (int) $id, (float) $amount, $order );
         }
         $order->delete_meta_data( self::TAKEN_META );
         $order->save_meta_data();
@@ -852,7 +892,8 @@ class Qwoo_Gift_Cards {
         foreach ( (array) $rows as $key => $row ) {
             if ( $key === 'order_total' ) {
                 foreach ( $used as $n => $u ) {
-                    $out[ 'qwoo_gc_' . $n ] = [ 'label' => self::l( 'Gift card', 'כרטיס מתנה' ) . ' ••••' . $u['last4'] . ':', 'value' => '−' . wc_price( $u['amount'], [ 'currency' => $order->get_currency() ] ) ];
+                    $label = ! empty( $u['credit'] ) ? self::l( 'Credit', 'קרדיט' ) . ':' : self::l( 'Gift card', 'כרטיס מתנה' ) . ' ••••' . $u['last4'] . ':';
+                    $out[ 'qwoo_gc_' . $n ] = [ 'label' => $label, 'value' => '−' . wc_price( $u['amount'], [ 'currency' => $order->get_currency() ] ) ];
                 }
             }
             $out[ $key ] = $row;
@@ -866,7 +907,7 @@ class Qwoo_Gift_Cards {
         $used  = (array) ( $order->get_meta( self::USED_META ) ?: [] );
         $bought = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, code, amount, balance, status, expires_at, to_name, to_email, send_at, sent_at, email_status FROM ' . self::cards_table() . ' WHERE order_id = %d', $order->get_id() ), ARRAY_A );
         return [
-            'paid_with' => array_map( static fn( $u ) => [ 'id' => (int) $u['id'], 'last4' => (string) $u['last4'], 'amount' => (float) $u['amount'] ], $used ),
+            'paid_with' => array_map( static fn( $u ) => [ 'id' => (int) $u['id'], 'last4' => (string) $u['last4'], 'amount' => (float) $u['amount'], 'credit' => ! empty( $u['credit'] ) ], $used ),
             'bought'    => array_map( static fn( $c ) => [ 'id' => (int) $c['id'], 'last4' => substr( $c['code'], -4 ), 'amount' => (float) $c['amount'], 'to_name' => $c['to_name'], 'to_email' => $c['to_email'], 'state' => self::state( $c ), 'email' => $c['email_status'] ], $bought ),
         ];
     }
@@ -1137,8 +1178,8 @@ class Qwoo_Gift_Cards {
         $t     = self::cards_table();
         $date  = static fn( $gmt ) => $gmt ? self::date_label( $gmt ) : '';
         $money = static fn( $c, $v ) => html_entity_decode( wp_strip_all_tags( wc_price( (float) $v, [ 'currency' => $c['currency'] ?: get_woocommerce_currency() ] ) ), ENT_QUOTES );
-        $got   = $email !== '' ? (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $t WHERE LOWER(to_email) = %s AND status <> 'scheduled' ORDER BY id DESC LIMIT 50", $email ), ARRAY_A ) : [];
-        $gave  = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $t WHERE customer_id = %d AND customer_id > 0 ORDER BY id DESC LIMIT 50", (int) $user->ID ), ARRAY_A );
+        $got   = $email !== '' ? (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $t WHERE kind = 'gift' AND LOWER(to_email) = %s AND status <> 'scheduled' ORDER BY id DESC LIMIT 50", $email ), ARRAY_A ) : [];
+        $gave  = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $t WHERE kind = 'gift' AND customer_id = %d AND customer_id > 0 ORDER BY id DESC LIMIT 50", (int) $user->ID ), ARRAY_A );
         $res   = rest_ensure_response( [
             'received' => array_map( static fn( $c ) => [
                 'last4'   => substr( $c['code'], -4 ),
@@ -1321,7 +1362,7 @@ class Qwoo_Gift_Cards {
         $t      = self::cards_table();
         $page   = max( 1, min( 1000, (int) ( $p['page'] ?? 1 ) ) );
         $per    = 25;
-        $where  = [ '1=1' ];
+        $where  = [ "kind = 'gift'" ];
         $args   = [];
         $search = mb_substr( trim( sanitize_text_field( (string) ( $p['search'] ?? '' ) ) ), 0, 100 );
         if ( $search !== '' ) {
@@ -1343,7 +1384,7 @@ class Qwoo_Gift_Cards {
         $l         = self::log_table();
         $q         = "SELECT c.*, (SELECT MAX(created_at) FROM $l WHERE card_id = c.id AND type = 'used') AS last_used FROM $t c WHERE $sql_where ORDER BY c.id DESC LIMIT %d OFFSET %d";
         $rows      = (array) $wpdb->get_results( $wpdb->prepare( $q, array_merge( $args, [ $per, ( $page - 1 ) * $per ] ) ), ARRAY_A );
-        $stats     = (array) $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS sold, COALESCE(SUM(CASE WHEN status = 'active' AND (expires_at IS NULL OR expires_at > %s) THEN balance ELSE 0 END), 0) AS open, SUM(CASE WHEN status = 'scheduled' THEN 1 ELSE 0 END) AS waiting FROM $t WHERE status <> 'disabled'", $now ), ARRAY_A );
+        $stats     = (array) $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS sold, COALESCE(SUM(CASE WHEN status = 'active' AND (expires_at IS NULL OR expires_at > %s) THEN balance ELSE 0 END), 0) AS open, SUM(CASE WHEN status = 'scheduled' THEN 1 ELSE 0 END) AS waiting FROM $t WHERE kind = 'gift' AND status <> 'disabled'", $now ), ARRAY_A );
         return [
             'items'    => array_map( [ __CLASS__, 'row_out' ], $rows ),
             'total'    => $count,
@@ -1532,3 +1573,6 @@ class Qwoo_Gift_Cards {
 }
 
 Qwoo_Gift_Cards::init();
+
+// Cashback credit, built on these cards.
+require_once __DIR__ . '/class-cashback.php';

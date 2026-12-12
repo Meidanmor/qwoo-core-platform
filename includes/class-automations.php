@@ -28,7 +28,7 @@ class Qwoo_Automations {
     const OPTION    = 'qwoo_flows';
     const MAX_FLOWS = 20;
     const MAX_STEPS = 12;
-    const TRIGGERS  = [ 'subscribed', 'order_placed', 'order_status', 'cart_left', 'no_order', 'product_view', 'cart_changed', 'wishlist_changed', 'audience_joined', 'event_done', 'booking_made', 'booking_status', 'booking_before', 'booking_after', 'order_shipped', 'course_joined', 'course_finished', 'course_idle' ];
+    const TRIGGERS  = [ 'subscribed', 'order_placed', 'order_status', 'cart_left', 'no_order', 'product_view', 'cart_changed', 'wishlist_changed', 'audience_joined', 'event_done', 'booking_made', 'booking_status', 'booking_before', 'booking_after', 'order_shipped', 'course_joined', 'course_finished', 'course_idle', 'credit_added' ];
     // Appointments: what a booking_status automation can start on.
     const BOOKING_STATUSES = [ 'requested', 'confirmed', 'cancelled', 'declined', 'done', 'noshow', 'customer_confirmed', 'not_confirmed' ];
     const SCAN_KEY  = 'qwoo_flows_scanned';
@@ -44,6 +44,8 @@ class Qwoo_Automations {
         // Openly Courses (Qwoo_Courses).
         add_action( 'qwoo_course_joined', [ __CLASS__, 'on_course_joined' ], 20, 2 );
         add_action( 'qwoo_course_completed', [ __CLASS__, 'on_course_finished' ], 20, 2 );
+        // Cashback (Qwoo_Cashback): credit reached a customer's account (earned or added by the owner).
+        add_action( 'qwoo_credit_added', [ __CLASS__, 'on_credit_added' ], 20, 5 );
         add_action( 'qwoo_push_tick', [ __CLASS__, 'run_due' ] );
         add_filter( 'qwoo_push_next_due', [ __CLASS__, 'next_due' ] );
     }
@@ -434,6 +436,11 @@ class Qwoo_Automations {
     public static function on_course_joined( $user_id, $course_id ): void {
         $u = get_user_by( 'id', (int) $user_id );
         if ( $u ) self::start( 'course_joined', 'crs:' . (int) $course_id . ':' . (int) $user_id . ':in', (string) $u->user_email, 0, [ 'course_id' => (int) $course_id ] );
+    }
+
+    public static function on_credit_added( $user_id, $amount, $type, $order_id, $entry_id ): void {
+        $u = get_user_by( 'id', (int) $user_id );
+        if ( $u ) self::start( 'credit_added', 'cr:' . (int) $entry_id, (string) $u->user_email, (int) $order_id, [ 'amount' => (float) $amount, 'kind' => (string) $type ] );
     }
 
     public static function on_course_finished( $user_id, $course_id ): void {

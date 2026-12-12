@@ -27,6 +27,10 @@ class Qwoo_Cart_Extras {
      * Shipping rules the dashboard adds to WooCommerce's methods (Settings → Shipping):
      *   qwoo_free_from (Flat rate, Local pickup)  the method costs nothing once
      *     the cart, after discounts, reaches this amount.
+     *   qwoo_member_pct / qwoo_member_min (Flat rate, Local pickup, HFD pickup)
+     *     signed-in shoppers pay pct % less once the cart, after discounts,
+     *     reaches min (0 = any cart). Visitors see the normal price, and the rate
+     *     carries qwoo_member_price (smallest currency unit) for a short note.
      *   qwoo_hide (Free shipping)  instance ids of the zone's other methods to
      *     hide while this free shipping is offered (WooCommerce only offers it
      *     when its own rule — amount, code — is met).
@@ -53,11 +57,26 @@ class Qwoo_Cart_Extras {
             }
             if ( $type === 'flat_rate' || $type === 'local_pickup' || $type === 'qwoo_hfd_pickup' ) {
                 $from = (float) wc_format_decimal( self::method_option( $type, $rate->get_instance_id(), 'qwoo_free_from' ) );
-                if ( $from <= 0 ) continue;
+                if ( $from > 0 ) {
+                    if ( $total === null ) $total = self::cart_amount( false, $package );
+                    if ( $total >= $from ) {
+                        $rate->set_cost( 0 );
+                        $rate->set_taxes( [] );
+                        continue;
+                    }
+                }
+                $pct = min( 100, max( 0, (float) wc_format_decimal( self::method_option( $type, $rate->get_instance_id(), 'qwoo_member_pct' ) ) ) );
+                if ( $pct <= 0 || (float) $rate->get_cost() <= 0 ) continue;
                 if ( $total === null ) $total = self::cart_amount( false, $package );
-                if ( $total >= $from ) {
-                    $rate->set_cost( 0 );
-                    $rate->set_taxes( [] );
+                if ( $total < (float) wc_format_decimal( self::method_option( $type, $rate->get_instance_id(), 'qwoo_member_min' ) ) ) continue;
+                $keep = 1 - $pct / 100;
+                if ( is_user_logged_in() ) {
+                    $rate->set_cost( round( (float) $rate->get_cost() * $keep, wc_get_price_decimals() ) );
+                    $rate->set_taxes( array_map( static fn( $tax ) => round( (float) $tax * $keep, wc_get_price_decimals() ), (array) $rate->get_taxes() ) );
+                } else {
+                    // What it would cost signed in (with tax, like the Store API's price), for the "₪15 for signed-in shoppers" note.
+                    $member = ( (float) $rate->get_cost() + array_sum( array_map( 'floatval', (array) $rate->get_taxes() ) ) ) * $keep;
+                    $rate->add_meta_data( 'qwoo_member_price', (string) (int) round( $member * ( 10 ** wc_get_price_decimals() ) ) );
                 }
             } elseif ( $type === 'free_shipping' ) {
                 foreach ( explode( ',', self::method_option( $type, $rate->get_instance_id(), 'qwoo_hide' ) ) as $id ) {

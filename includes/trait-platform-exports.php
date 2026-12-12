@@ -364,8 +364,9 @@ trait Qwoo_Platform_Exports {
         if ( ! self::export_table_exists( $t ) ) {
             return self::export_answer( $columns, [], $page, 0, $per );
         }
-        $total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $t" );
-        $list  = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $t ORDER BY id DESC LIMIT %d OFFSET %d", $per, ( $page - 1 ) * $per ), ARRAY_A );
+        // Cashback credit rides on the same table (kind = 'credit'): not gift cards.
+        $total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $t WHERE kind = 'gift'" );
+        $list  = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $t WHERE kind = 'gift' ORDER BY id DESC LIMIT %d OFFSET %d", $per, ( $page - 1 ) * $per ), ARRAY_A );
         $rows  = [];
         foreach ( $list as $c ) {
             $rows[] = [
@@ -402,7 +403,7 @@ trait Qwoo_Platform_Exports {
             'reviews'     => (int) get_comments( [ 'type' => 'review', 'post_type' => 'product', 'status' => 'all', 'count' => true ] ),
             'subscribers' => $count( Qwoo_Email_Marketing::subs_table(), "source <> 'suppressed'" ),
             'bookings'    => $count( Qwoo_Appointments::bookings_table(), "status NOT IN ('held','blocked')" ),
-            'gift_cards'  => $count( Qwoo_Gift_Cards::cards_table() ),
+            'gift_cards'  => $count( Qwoo_Gift_Cards::cards_table(), "kind = 'gift'" ),
         ];
     }
 }
