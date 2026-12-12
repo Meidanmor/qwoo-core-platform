@@ -136,6 +136,29 @@ trait Qwoo_Platform_Customers {
         return [ 'total' => count( $out ), 'added' => empty( $params['dry'] ) ? count( $ids ) : $count( 'new' ), 'exists' => $count( 'exists', 'double' ), 'bad' => $count( 'bad' ), 'ids' => $ids, 'rows' => $out ];
     }
 
+    /**
+     * Service notices (the platform's QP_Service_Notice, 2026-12-12): everyone on the Customers list with a phone or an
+     * email, newest first like the list, agreement or not: { country, people: [ { key, name, phone, email } ] }.
+     * Read only; the platform sends.
+     */
+    private static function action_customers_contacts( array $params ) {
+        $all = array_values( self::customer_groups( true ) );
+        usort( $all, static fn( $a, $b ) => ( (int) ( $b['last'] ?? 0 ) <=> (int) ( $a['last'] ?? 0 ) ) ?: strcmp( (string) $a['key'], (string) $b['key'] ) );
+        $out = [];
+        foreach ( $all as $c ) {
+            $email = is_email( (string) $c['email'] ) && (string) $c['email'] !== 'deleted@site.invalid' ? (string) $c['email'] : '';
+            $phone = trim( (string) $c['phone'] );
+            if ( $email === '' && $phone === '' ) {
+                continue;
+            }
+            $out[] = [ 'key' => (string) $c['key'], 'name' => (string) $c['name'], 'phone' => $phone, 'email' => $email ];
+            if ( count( $out ) >= 20000 ) {
+                break;
+            }
+        }
+        return [ 'country' => (string) WC()->countries->get_base_country(), 'people' => $out ];
+    }
+
     /** { ids }: takes back an import (only people the owner added). Their orders or bookings, if any came since, stay. */
     private static function action_customers_add_undo( array $params ) {
         $gone = Qwoo_Moved_Customers::remove( is_array( $params['ids'] ?? null ) ? array_slice( $params['ids'], 0, 1000 ) : [] );

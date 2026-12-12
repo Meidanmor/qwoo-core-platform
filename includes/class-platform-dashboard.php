@@ -94,6 +94,7 @@ class Qwoo_Platform_Dashboard {
         'customer_get'          => 'action_customer_get',
         'customers_add'         => 'action_customers_add',
         'customers_add_undo'    => 'action_customers_add_undo',
+        'customers_contacts'    => 'action_customers_contacts',
         'customer_save'         => 'action_customer_save',
         'customer_delete'       => 'action_customer_delete',
         'reviews_list'          => 'action_reviews_list',
