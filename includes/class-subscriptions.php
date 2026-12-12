@@ -62,6 +62,7 @@ class Qwoo_Subscriptions {
         // Products list badges and the type filter (Qwoo_Platform_Dashboard::product_kinds / product_kind_ids).
         add_filter( 'qwoo_product_kinds', [ __CLASS__, 'kinds' ], 10, 2 );
         add_filter( 'qwoo_product_kind_ids', [ __CLASS__, 'kind_ids' ], 10, 2 );
+        add_action( 'transition_post_status', [ __CLASS__, 'product_status' ], 20, 3 );
         Qwoo_Sub_Pay::init();
     }
 
@@ -89,6 +90,31 @@ class Qwoo_Subscriptions {
 
     private static function date_text( $gmt ): string {
         return $gmt ? wp_date( get_option( 'date_format' ) ?: 'j F Y', self::ts( $gmt ) ) : '';
+    }
+
+    /** The store's base country is Israel (WooCommerce → store address): the stricter consumer rules below apply. */
+    public static function is_il(): bool {
+        $country = function_exists( 'WC' ) && WC()->countries ? (string) WC()->countries->get_base_country() : explode( ':', (string) get_option( 'woocommerce_default_country', '' ) )[0];
+        return $country === 'IL';
+    }
+
+    /** Billed once a year or less often (yearly refund rule, yearly reminders). */
+    public static function is_yearly( int $every, string $unit ): bool {
+        return $unit === 'year' || ( $unit === 'month' && $every >= 12 );
+    }
+
+    /** The shopper may cancel by themselves: always for plans that run until cancelled; "N payments" plans when the owner allowed it. */
+    public static function shopper_can_cancel( array $s ): bool {
+        return (int) $s['payments_total'] === 0 || (int) $s['cancel_ok'] === 1;
+    }
+
+    /** The store's contact email (the same one the legal pages show). */
+    public static function store_email(): string {
+        $own   = (array) get_option( 'qwoo_store_contact', [] );
+        $order = (array) get_option( 'woocommerce_new_order_settings', [] );
+        $email = (string) ( $own['email'] ?? '' ) ?: ( (string) ( $order['recipient'] ?? '' ) ?: (string) get_option( 'admin_email' ) );
+        $email = trim( explode( ',', $email )[0] );
+        return is_email( $email ) ? $email : '';
     }
 
     public static function table(): string {
@@ -180,10 +206,10 @@ class Qwoo_Subscriptions {
         return [
             'retries'       => [ 1, 3, 7 ],   // days after the failed payment, one try each
             'after'         => 'pause',       // pause | cancel, after the last retry
-            'remind_days'   => 7,             // before a yearly (or longer) renewal; 0 = no reminder
-            'remind_trial'  => true,          // 3 days before a trial ends
+            'remind_days'   => 7,             // before a yearly (or longer) renewal; 0 = no reminder (never 0 in Israel)
+            'remind_trial'  => true,          // 3 days before a pay-by-link trial ends (a saved card is always reminded)
             'receipt'       => true,          // "Renewed" email after each paid renewal
-            'shopper_cancel'=> true,          // the default for new plans
+            'shopper_cancel'=> true,          // the default for new "N payments" plans (open-ended ones can always be cancelled)
             'pay_link'      => true,          // methods that can't charge again are offered, with a pay link each time
             'cardcom_tokens'=> false,         // the owner confirmed their Cardcom terminal has the token permission
         ];
@@ -207,7 +233,8 @@ class Qwoo_Subscriptions {
         return [
             'retries'        => $ret,
             'after'          => ( $in['after'] ?? $d['after'] ) === 'cancel' ? 'cancel' : 'pause',
-            'remind_days'    => isset( $in['remind_days'] ) ? max( 0, min( 60, (int) $in['remind_days'] ) ) : $d['remind_days'],
+            // Israel: a notice before a yearly renewal is required, so at least a day (Legal, 2026-12-12).
+            'remind_days'    => isset( $in['remind_days'] ) ? max( self::is_il() ? 1 : 0, min( 60, (int) $in['remind_days'] ) ) : $d['remind_days'],
             'remind_trial'   => $bool( 'remind_trial' ),
             'receipt'        => $bool( 'receipt' ),
             'shopper_cancel' => $bool( 'shopper_cancel' ),
@@ -223,7 +250,7 @@ class Qwoo_Subscriptions {
     }
 
     public static function settings_state(): array {
-        return [ 'settings' => self::settings(), 'methods' => Qwoo_Sub_Pay::methods_state() ];
+        return [ 'settings' => self::settings(), 'methods' => Qwoo_Sub_Pay::methods_state(), 'il' => self::is_il(), 'terms' => self::terms_state() ];
     }
 
     /* ---------------- plans (product / variation meta) ---------------- */
@@ -234,14 +261,17 @@ class Qwoo_Subscriptions {
         $unit = in_array( $in['unit'] ?? '', self::UNITS, true ) ? $in['unit'] : 'month';
         $max  = [ 'day' => 365, 'week' => 52, 'month' => 24, 'year' => 5 ][ $unit ];
         $fee  = trim( str_replace( ',', '.', (string) ( $in['signup_fee'] ?? '' ) ) );
+        $payments = max( 0, min( 360, (int) ( $in['payments'] ?? 0 ) ) ); // 0 = until cancelled
         return [
             'on'         => ! empty( $in['on'] ),
             'every'      => max( 1, min( $max, (int) ( $in['every'] ?? 1 ) ) ),
             'unit'       => $unit,
-            'payments'   => max( 0, min( 360, (int) ( $in['payments'] ?? 0 ) ) ), // 0 = until cancelled
+            'payments'   => $payments,
             'trial_days' => max( 0, min( 365, (int) ( $in['trial_days'] ?? 0 ) ) ),
             'signup_fee' => is_numeric( $fee ) && (float) $fee > 0 ? wc_format_decimal( min( 1000000, (float) $fee ), wc_get_price_decimals() ) : '',
-            'cancel'     => array_key_exists( 'cancel', $in ) ? ! empty( $in['cancel'] ) : self::settings()['shopper_cancel'],
+            // A plan that runs until cancelled can always be cancelled by the shopper on the site (consumer law,
+            // Legal 2026-12-12); the switch is only for "N payments" plans.
+            'cancel'     => $payments === 0 ? true : ( array_key_exists( 'cancel', $in ) ? ! empty( $in['cancel'] ) : self::settings()['shopper_cancel'] ),
         ];
     }
 
@@ -257,6 +287,41 @@ class Qwoo_Subscriptions {
     public static function set_plan( int $id, ?array $plan ): void {
         if ( $plan && ! empty( $plan['on'] ) ) update_post_meta( $id, self::META, self::clean_plan( $plan ) );
         else delete_post_meta( $id, self::META );
+        self::queue_pointer();
+    }
+
+    /* ---------------- the storefront's "Cancel a subscription" footer link (live pointer) ---------------- */
+
+    private static $pointer_queued = false;
+
+    /** The live pointer is written again once the request ends (it skips writing when nothing changed). */
+    public static function queue_pointer(): void {
+        if ( self::$pointer_queued || ! class_exists( 'Qwoo_Site_Content' ) ) return;
+        self::$pointer_queued = true;
+        add_action( 'shutdown', static function () {
+            Qwoo_Site_Content::write_pointer();
+        }, 40 );
+    }
+
+    /** A published product (or a published variation of one) is sold as a subscription. */
+    public static function has_sub_products(): bool {
+        global $wpdb;
+        return (bool) $wpdb->get_var( $wpdb->prepare(
+            "SELECT m.post_id FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id LEFT JOIN {$wpdb->posts} pp ON pp.ID = p.post_parent
+             WHERE m.meta_key = %s AND m.meta_value LIKE %s AND p.post_status = 'publish'
+             AND ( p.post_type = 'product' OR ( p.post_type = 'product_variation' AND pp.post_status = 'publish' ) ) LIMIT 1",
+            self::META, '%"on";b:1%' ) );
+    }
+
+    /** For the live pointer (current.json): { subs: true } while the store sells a subscription (footer link to cancel one). */
+    public static function site_fields(): array {
+        return self::has_sub_products() ? [ 'subs' => true ] : [];
+    }
+
+    /** A product published or taken down: the footer link may come or go. */
+    public static function product_status( $new, $old, $post ) {
+        if ( $new === $old || ! $post instanceof WP_Post || ! in_array( $post->post_type, [ 'product', 'product_variation' ], true ) ) return;
+        if ( $new === 'publish' || $old === 'publish' ) self::queue_pointer();
     }
 
     /** Whether a product or any of its variations is sold as a subscription. */
@@ -506,8 +571,27 @@ class Qwoo_Subscriptions {
         if ( ! $plan ) return [];
         $base  = isset( $line['qwoo_sub_base'] ) ? (float) $line['qwoo_sub_base'] : (float) $line['data']->get_price( 'edit' );
         $qty   = max( 1, (int) ( $line['quantity'] ?? 1 ) );
-        $first = $plan['trial_days'] > 0 ? time() + $plan['trial_days'] * DAY_IN_SECONDS : self::add_period( time(), $plan['every'], $plan['unit'], (int) gmdate( 'j' ) );
-        return self::plan_view( $plan, $base * $qty ) + [ 'next' => gmdate( 'c', $first ), 'next_text' => wp_date( get_option( 'date_format' ) ?: 'j F Y', $first ) ];
+        $trial = $plan['trial_days'] > 0;
+        $first = $trial ? time() + $plan['trial_days'] * DAY_IN_SECONDS : self::add_period( time(), $plan['every'], $plan['unit'], (int) gmdate( 'j' ) );
+        $fmt   = get_option( 'date_format' ) ?: 'j F Y';
+        // "N payments": the date of the last one (today counts as the first, or the trial's end does).
+        $last = 0;
+        if ( $plan['payments'] > 0 ) {
+            $last = $trial ? $first : time();
+            for ( $i = 1; $i < $plan['payments']; $i++ ) $last = self::add_period( $last, $plan['every'], $plan['unit'], (int) gmdate( 'j', $trial ? $first : time() ) );
+        }
+        $gateways = function_exists( 'WC' ) && WC()->payment_gateways() ? array_keys( WC()->payment_gateways()->payment_gateways() ) : [];
+        // The checkout's agreement line (Legal 2026-12-12): the parts the storefront needs to say it in full.
+        return self::plan_view( $plan, $base * $qty ) + [
+            'next'         => gmdate( 'c', $first ),
+            'next_text'    => wp_date( $fmt, $first ),
+            'last_text'    => $last ? wp_date( $fmt, $last ) : '',
+            'contact'      => $plan['cancel'] ? '' : self::store_email(),
+            // Israel, billed yearly or less often: cancelling refunds the unused part.
+            'refund'       => $plan['cancel'] && self::is_il() && self::is_yearly( $plan['every'], $plan['unit'] ),
+            // Methods that keep the card and charge each renewal; any other method gets a payment link each time.
+            'auto_methods' => array_values( array_filter( $gateways, static fn( $id ) => Qwoo_Sub_Pay::can_renew( (string) $id ) ) ),
+        ];
     }
 
     /* ---------------- dates ---------------- */
@@ -873,13 +957,14 @@ class Qwoo_Subscriptions {
     private static function after_last_retry( array $s, WC_Order $order ) {
         if ( self::settings()['after'] === 'cancel' ) {
             $order->update_status( 'cancelled', 'Subscription cancelled: the payment didn\'t go through.' );
-            self::cancel( (int) $s['id'], 'system', true, 'The payment didn\'t go through after every retry.' );
+            self::cancel( (int) $s['id'], 'system', true, 'The payment didn\'t go through after every retry.', 'failed' );
             return;
         }
         // Paused: access closes now; paying the open order (My account → Pay now) brings it back.
         self::update( (int) $s['id'], [ 'status' => 'paused', 'retry_at' => null, 'access' => 0 ] );
         self::set_access( self::get( (int) $s['id'] ), false );
         self::event( (int) $s['id'], 'paused', 'Paused: the payment didn\'t go through after every retry.' );
+        self::mail( 'sub_paused', self::get( (int) $s['id'] ), $order );
         do_action( 'qwoo_subscription_event', 'paused', self::get( (int) $s['id'] ) );
     }
 
@@ -900,15 +985,14 @@ class Qwoo_Subscriptions {
                 self::event( (int) $r['id'], 'reminder', 'Renewal reminder sent' );
             }
         }
-        if ( $s['remind_trial'] ) {
-            $rows = (array) $wpdb->get_results( $wpdb->prepare(
-                "SELECT * FROM $t WHERE status = 'trial' AND next_date <= %s AND next_date > %s AND reminded IS NULL LIMIT 20",
-                gmdate( 'Y-m-d H:i:s', $now + 3 * DAY_IN_SECONDS ), self::now() ), ARRAY_A );
-            foreach ( $rows as $r ) {
-                $wpdb->update( $t, [ 'reminded' => self::now() ], [ 'id' => (int) $r['id'] ] );
-                self::mail( 'sub_trial_ending', $r, null );
-                self::event( (int) $r['id'], 'reminder', 'Trial ending reminder sent' );
-            }
+        // A trial whose saved card will be charged is always reminded (its amount and date); the switch is for pay-by-link trials.
+        $rows = (array) $wpdb->get_results( $wpdb->prepare(
+            "SELECT * FROM $t WHERE status = 'trial' AND next_date <= %s AND next_date > %s AND reminded IS NULL" . ( $s['remind_trial'] ? '' : " AND auto <> ''" ) . ' LIMIT 20',
+            gmdate( 'Y-m-d H:i:s', $now + 3 * DAY_IN_SECONDS ), self::now() ), ARRAY_A );
+        foreach ( $rows as $r ) {
+            $wpdb->update( $t, [ 'reminded' => self::now() ], [ 'id' => (int) $r['id'] ] );
+            self::mail( 'sub_trial_ending', $r, null );
+            self::event( (int) $r['id'], 'reminder', 'Trial ending reminder sent' );
         }
     }
 
@@ -929,10 +1013,8 @@ class Qwoo_Subscriptions {
             $y = $wpdb->get_var( "SELECT MIN(next_date) FROM $t WHERE status = 'active' AND (unit = 'year' OR (unit = 'month' AND every >= 12)) AND reminded IS NULL" );
             if ( $y ) $times[] = self::ts( $y ) - $s['remind_days'] * DAY_IN_SECONDS;
         }
-        if ( $s['remind_trial'] ) {
-            $tr = $wpdb->get_var( "SELECT MIN(next_date) FROM $t WHERE status = 'trial' AND reminded IS NULL" );
-            if ( $tr ) $times[] = self::ts( $tr ) - 3 * DAY_IN_SECONDS;
-        }
+        $tr = $wpdb->get_var( "SELECT MIN(next_date) FROM $t WHERE status = 'trial' AND reminded IS NULL" . ( $s['remind_trial'] ? '' : " AND auto <> ''" ) );
+        if ( $tr ) $times[] = self::ts( $tr ) - 3 * DAY_IN_SECONDS;
         $times = array_filter( $times );
         return $times ? max( 1, (int) min( $times ) ) : 0;
     }
@@ -965,7 +1047,7 @@ class Qwoo_Subscriptions {
      * Cancels. $now: access closes now (the owner's choice, or a cancelled first order); otherwise the shopper keeps
      * what they paid for until the next date. An open renewal order is cancelled.
      */
-    public static function cancel( int $id, string $who, bool $now = false, string $why = '' ) {
+    public static function cancel( int $id, string $who, bool $now = false, string $why = '', string $reason = '' ) {
         $s = self::get( $id );
         if ( ! $s ) return new WP_Error( 'missing', 'This subscription doesn\'t exist.' );
         if ( in_array( $s['status'], [ 'cancelled', 'ended' ], true ) ) return self::view( $s, true );
@@ -973,15 +1055,93 @@ class Qwoo_Subscriptions {
         if ( $open && ! $open->is_paid() && $open->has_status( [ 'pending', 'failed', 'on-hold' ] ) ) {
             $open->update_status( 'cancelled', 'The subscription was cancelled.' );
         }
+        // Israel, billed yearly or less often, cancelled by the shopper: the unused part of the paid year goes back
+        // (pro rata from now, Consumer Protection Law 13ד per Legal 2026-12-12) and access ends now.
+        $refund_due = $who === 'shopper' && ! $now && $s['status'] === 'active' && self::is_il() && self::is_yearly( (int) $s['every'], (string) $s['unit'] ) && self::ts( $s['next_date'] ) > time();
         // Paid time left: trial and active keep access until the next date; due / paused have none left.
-        $keep  = ! $now && in_array( $s['status'], [ 'trial', 'active' ], true ) && self::ts( $s['next_date'] ) > time();
+        $keep  = ! $now && ! $refund_due && in_array( $s['status'], [ 'trial', 'active' ], true ) && self::ts( $s['next_date'] ) > time();
+        // Cancelled first: a refund that empties the order must not come back here through order_undone().
         self::update( $id, [ 'status' => 'cancelled', 'retry_at' => null, 'ends_at' => $keep ? $s['next_date'] : self::now(), 'access' => $keep ? 1 : 0 ] );
         if ( ! $keep ) self::set_access( self::get( $id ), false );
         self::event( $id, 'cancelled', $why !== '' ? $why : ( $keep ? sprintf( 'Cancelled. Access until %s.', self::date_text( $s['next_date'] ) ) : 'Cancelled.' ), 0, $who );
-        $s = self::get( $id );
-        self::mail( 'sub_cancelled', $s, null );
-        do_action( 'qwoo_subscription_event', 'cancelled', $s );
-        return self::view( $s, true );
+        $refund = $refund_due ? self::refund_unused( $s ) : [];
+        $after  = self::get( $id );
+        if ( $refund ) {
+            $text = self::money( $refund['amount'] );
+            self::event( $id, 'refund', $refund['manual'] ? sprintf( 'Unused part %s: return it to the customer by hand (%s).', $text, $refund['why'] ) : sprintf( 'Unused part refunded: %s', $text ), (int) $refund['order'], $who );
+        }
+        // The cancelled email's sentence: the paid time left, the refund, or why it was cancelled.
+        $note = '';
+        if ( $refund ) {
+            $note = $refund['manual']
+                ? sprintf( self::l( 'The unused part, %s, will be returned to you.', 'החלק שלא נוצל, %s, יוחזר אליך.' ), self::money( $refund['amount'] ) )
+                : sprintf( self::l( 'The unused part, %s, is on its way back to your card.', 'החלק שלא נוצל, %s, יוחזר לכרטיס.' ), self::money( $refund['amount'] ) );
+        } elseif ( $keep ) {
+            $note = sprintf( self::l( 'You can use it until %s.', 'אפשר להמשיך להשתמש בו עד %s.' ), self::date_text( $s['next_date'] ) );
+        } elseif ( $reason === 'failed' ) {
+            $note = self::l( 'It was cancelled because the payment didn\'t go through. You can subscribe again any time.', 'הוא בוטל כי התשלום לא עבר. אפשר להצטרף שוב בכל זמן.' );
+        }
+        self::mail( 'sub_cancelled', $after, null, [ 'sub_cancel_note' => $note, 'sub_refund' => $refund ? self::money( $refund['amount'] ) : '' ] );
+        do_action( 'qwoo_subscription_event', 'cancelled', $after );
+        return self::view( $after, true ) + ( $refund ? [ 'refund' => self::money( $refund['amount'] ), 'refund_manual' => $refund['manual'] ] : [] );
+    }
+
+    /** The start of the period that ends at $next (one period back). */
+    private static function period_start( int $next, int $every, string $unit ): int {
+        $d = ( new DateTimeImmutable( '@' . $next ) )->setTimezone( new DateTimeZone( 'UTC' ) );
+        if ( $unit === 'day' ) return $d->modify( '-' . $every . ' days' )->getTimestamp();
+        if ( $unit === 'week' ) return $d->modify( '-' . ( 7 * $every ) . ' days' )->getTimestamp();
+        return $d->modify( '-' . ( $unit === 'year' ? 12 * $every : $every ) . ' months' )->getTimestamp();
+    }
+
+    /**
+     * Refunds the unused share of the last paid period (pro rata from now) on the order that paid it. Through the
+     * payment provider when it can refund; otherwise a manual refund is recorded and the owner is told to return the
+     * money by hand. Returns { amount, manual, order, why } or [] when nothing is due back.
+     */
+    private static function refund_unused( array $s ): array {
+        $order = wc_get_order( (int) $s['last_order'] );
+        if ( ! $order || ! $order->is_paid() ) return [];
+        $next  = self::ts( $s['next_date'] );
+        $start = self::period_start( $next, (int) $s['every'], (string) $s['unit'] );
+        $left  = max( 0, min( 1, ( $next - time() ) / max( 1, $next - $start ) ) );
+        // The period's price (a sign-up fee isn't refunded), never more than what's left on the order.
+        $base   = min( (float) $s['amount'], (float) $order->get_total() - (float) $order->get_total_refunded() );
+        $amount = round( $base * $left, wc_get_price_decimals() );
+        if ( $amount <= 0 ) return [];
+        $gws   = function_exists( 'WC' ) && WC()->payment_gateways() ? WC()->payment_gateways()->payment_gateways() : [];
+        $gw    = $gws[ $order->get_payment_method() ] ?? null;
+        $auto  = $gw && $gw->supports( 'refunds' ) && ( ! method_exists( $gw, 'can_refund_order' ) || $gw->can_refund_order( $order ) );
+        $why   = '';
+        $reason = sprintf( 'Subscription #%d cancelled by the customer: the unused part of the period.', (int) $s['id'] );
+        $r = wc_create_refund( [ 'order_id' => $order->get_id(), 'amount' => $amount, 'reason' => $reason, 'refund_payment' => $auto, 'restock_items' => false ] );
+        if ( is_wp_error( $r ) && $auto ) {
+            $why  = $r->get_error_message();
+            $auto = false;
+            $r    = wc_create_refund( [ 'order_id' => $order->get_id(), 'amount' => $amount, 'reason' => $reason, 'refund_payment' => false, 'restock_items' => false ] );
+        }
+        if ( is_wp_error( $r ) ) $why = $r->get_error_message();
+        if ( ! $auto ) {
+            if ( $why === '' ) $why = $gw ? 'the payment method can\'t refund by itself' : 'no payment method to refund through';
+            $order->add_order_note( sprintf( 'Subscription #%d was cancelled by the customer. Return %s to them by hand (%s).', (int) $s['id'], self::money( $amount ), $why ) );
+            self::tell_owner_refund( $s, $order, $amount, $why );
+        }
+        return [ 'amount' => $amount, 'manual' => ! $auto, 'order' => $order->get_id(), 'why' => $why ];
+    }
+
+    /** A refund the payment provider couldn't make: the owner gets an email (and the subscription's history says it). */
+    private static function tell_owner_refund( array $s, WC_Order $order, float $amount, string $why ): void {
+        $to = self::store_email();
+        if ( $to === '' ) return;
+        $platform = get_option( 'qwoo_platform_connection', [] );
+        $base     = is_array( $platform ) ? rtrim( (string) ( $platform['platform_url'] ?? '' ), '/' ) : '';
+        $subject  = sprintf( self::l( 'Return %1$s to a customer by hand: %2$s', 'צריך להחזיר %1$s ללקוח ידנית: %2$s' ), self::money( $amount ), (string) $s['name'] );
+        $text     = sprintf( self::l(
+            "%1\$s cancelled their yearly subscription to %2\$s. The unused part, %3\$s, goes back to them, but the payment method couldn't refund it by itself (%4\$s).\n\nPlease return %3\$s to the customer by hand (order #%5\$s). The refund is already recorded on the order.",
+            "%1\$s ביטל/ה את המנוי השנתי ל%2\$s. החלק שלא נוצל, %3\$s, מוחזר ללקוח, אבל אמצעי התשלום לא יכול להחזיר אותו לבד (%4\$s).\n\nצריך להחזיר ללקוח %3\$s ידנית (הזמנה %5\$s). ההחזר כבר רשום בהזמנה."
+        ), (string) $s['email'], (string) $s['name'], self::money( $amount ), $why, $order->get_order_number() );
+        if ( $base !== '' ) $text .= "\n\n" . $base . '/subscriptions/' . (int) $s['id'];
+        wp_mail( $to, $subject, $text );
     }
 
     public static function pause( int $id, string $who ) {
@@ -1084,11 +1244,33 @@ class Qwoo_Subscriptions {
             'sub_amount'    => self::money( $order ? $order->get_total() : $s['amount'] ),
             'sub_period'    => self::period_text( (int) $s['every'], (string) $s['unit'] ),
             'sub_next_date' => self::date_text( $s['status'] === 'cancelled' ? ( $s['ends_at'] ?: $s['next_date'] ) : $s['next_date'] ),
+            'sub_ends_at'   => self::date_text( $s['ends_at'] ?: '' ),
+            'sub_next_try'  => self::next_try_text( $s ),
+            'sub_refund'    => '',
+            'sub_cancel_note' => '',
             'pay_url'       => $order ? self::pay_url( $order ) : '',
         ];
     }
 
-    private static function mail( string $id, ?array $s, ?WC_Order $order ): void {
+    /**
+     * The "Payment failed" email's sentence about what happens next: the next try (a saved card), the next email
+     * (pay by link), or, after the last one, the day it's paused or cancelled.
+     */
+    private static function next_try_text( array $s ): string {
+        if ( $s['status'] !== 'due' || ! $s['retry_at'] ) return '';
+        $date    = self::date_text( $s['retry_at'] );
+        $retries = self::settings()['retries'];
+        if ( (int) $s['retry'] >= count( $retries ) ) {
+            return self::settings()['after'] === 'cancel'
+                ? sprintf( self::l( 'If it isn\'t paid by %s, the subscription will be cancelled.', 'אם התשלום לא יעבור עד %s, המנוי יבוטל.' ), $date )
+                : sprintf( self::l( 'If it isn\'t paid by %s, the subscription will be paused.', 'אם התשלום לא יעבור עד %s, המנוי יושהה.' ), $date );
+        }
+        return $s['auto'] !== ''
+            ? sprintf( self::l( 'We\'ll try again on %s.', 'ננסה שוב ב־%s.' ), $date )
+            : sprintf( self::l( 'We\'ll email you again on %s.', 'נשלח מייל נוסף ב־%s.' ), $date );
+    }
+
+    private static function mail( string $id, ?array $s, ?WC_Order $order, array $extra = [] ): void {
         if ( ! $s || ! class_exists( 'Qwoo_Store_Emails' ) ) return;
         $to = (string) $s['email'];
         if ( $s['user_id'] ) {
@@ -1096,15 +1278,8 @@ class Qwoo_Subscriptions {
             if ( $u && is_email( $u->user_email ) ) $to = $to !== '' ? $to : (string) $u->user_email;
         }
         if ( ! is_email( $to ) ) return;
-        $subjects = [
-            'sub_payment_due'      => self::l( 'Your {product_name} payment is due', 'הגיע זמן התשלום על {product_name}' ),
-            'sub_payment_failed'   => self::l( 'Your {product_name} payment didn\'t go through', 'התשלום על {product_name} לא עבר' ),
-            'sub_renewal_reminder' => self::l( 'Your {product_name} renews on {sub_next_date}', 'המנוי {product_name} מתחדש ב־{sub_next_date}' ),
-            'sub_trial_ending'     => self::l( 'Your free trial of {product_name} ends soon', 'תקופת הניסיון של {product_name} נגמרת בקרוב' ),
-            'sub_cancelled'        => self::l( 'Your {product_name} subscription was cancelled', 'המנוי {product_name} בוטל' ),
-            'sub_renewed'          => self::l( 'Your {product_name} subscription renewed', 'המנוי {product_name} חודש' ),
-        ];
-        Qwoo_Store_Emails::send_own( $id, $to, $subjects[ $id ] ?? '{store_name}', self::email_args( $s, $order ), $order );
+        // The subject: the owner's own, else the email's ready-made title (Qwoo_Store_Emails::copy_for).
+        Qwoo_Store_Emails::send_own( $id, $to, Qwoo_Store_Emails::default_subject( $id ), array_merge( self::email_args( $s, $order ), $extra ), $order );
     }
 
     /* ---------------- views ---------------- */
@@ -1136,7 +1311,10 @@ class Qwoo_Subscriptions {
             'ends_text'   => self::date_text( $s['ends_at'] ),
             'trial_end'   => self::iso( $s['trial_end'] ),
             'access'      => (bool) (int) $s['access'],
-            'can_cancel'  => in_array( $s['status'], [ 'trial', 'active', 'due', 'paused' ], true ) && ( $full || (int) $s['cancel_ok'] === 1 ),
+            'can_cancel'  => in_array( $s['status'], [ 'trial', 'active', 'due', 'paused' ], true ) && ( $full || self::shopper_can_cancel( $s ) ),
+            // Cancelling now refunds the unused part and closes access at once (Israel, yearly or longer).
+            'cancel_refund' => $s['status'] === 'active' && self::is_il() && self::is_yearly( (int) $s['every'], (string) $s['unit'] ),
+            'contact'     => self::shopper_can_cancel( $s ) ? '' : self::store_email(),
             'method'      => (string) ( $s['method_title'] ?: $s['method'] ),
             'auto'        => $s['auto'] !== '',
             'card'        => (string) $s['card'],
@@ -1156,7 +1334,7 @@ class Qwoo_Subscriptions {
                 'open_order'   => $open ? $open->get_id() : 0,
                 'retry'        => (int) $s['retry'],
                 'retry_at'     => self::iso( $s['retry_at'] ),
-                'cancel_ok'    => (bool) (int) $s['cancel_ok'],
+                'cancel_ok'    => self::shopper_can_cancel( $s ),
                 'events'       => array_map( static fn( $e ) => [ 'type' => $e['type'], 'note' => $e['note'], 'order_id' => (int) $e['order_id'], 'who' => $e['who'], 'at' => self::iso( $e['created'] ) ],
                     (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::events_table() . ' WHERE sub_id = %d ORDER BY id DESC LIMIT 100', (int) $s['id'] ), ARRAY_A ) ),
                 'orders'       => self::orders_of( $s ),
@@ -1198,9 +1376,82 @@ class Qwoo_Subscriptions {
             case 'set_date':      return self::set_next_date( $id, (string) ( $p['date'] ?? '' ), $who );
             case 'settings':      return self::settings_state();
             case 'settings_save': return self::save_settings( $p );
+            case 'terms_preview': return self::terms_state() + [ 'html' => self::terms_html() ];
+            case 'terms_add':     return self::terms_add();
             case 'tick':          return self::tick( 20 );
         }
         return new WP_Error( 'op', 'Unknown operation.' );
+    }
+
+    /* ---------------- the store's terms page: a subscriptions section (Legal 2026-12-12, section 4) ---------------- */
+
+    private static function terms_he(): bool {
+        return ( class_exists( 'Qwoo_Store_Language' ) ? Qwoo_Store_Language::get() : ( class_exists( 'Qwoo_I18n' ) ? Qwoo_I18n::default_code() : 'en' ) ) === 'he';
+    }
+
+    /** What shows the section is already on the page: its heading. */
+    private static function terms_marker(): string {
+        return self::terms_he() ? '<h2>מנויים</h2>' : '<h2>Subscriptions</h2>';
+    }
+
+    /** The section in the store's language, filled from its settings (email, pause / cancel, Israel's yearly refund, reminders). */
+    public static function terms_html(): string {
+        $he    = self::terms_he();
+        $set   = self::settings();
+        $il    = self::is_il();
+        $email = self::store_email();
+        $mail  = $email !== '' ? '<a href="mailto:' . esc_attr( $email ) . '">' . esc_html( $email ) . '</a>' : '';
+        $year  = $set['remind_days'] > 0;
+        $trial = $set['remind_trial'];
+        if ( $he ) {
+            $stop   = 'התשלומים נפסקים תוך 3 ימי עסקים לכל היותר' . ( $il ? '. הזמן ששולם כבר נשאר פתוח עד שהוא נגמר, והחלק שלא נוצל מתשלום שנתי מוחזר.' : ', והזמן ששולם כבר נשאר פתוח עד שהוא נגמר.' );
+            $cancel = 'אפשר לבטל בכל זמן בחשבון שלי ← מנויים' . ( $mail !== '' ? ', או בפנייה אלינו ב־' . $mail : '' ) . '. ' . $stop;
+            $after  = $set['after'] === 'cancel' ? 'מבוטל' : 'מושהה עד לתשלום';
+            $remind = $year && $trial ? 'נשלח תזכורת לפני סוף תקופת ניסיון ולפני חידוש שנתי.' : ( $year ? 'נשלח תזכורת לפני חידוש שנתי.' : ( $trial ? 'נשלח תזכורת לפני סוף תקופת ניסיון.' : '' ) );
+            $items  = [
+                'חלק מהמוצרים נמכרים כמנוי. המחיר, תדירות התשלום, תקופת ניסיון או דמי הצטרפות, ומועד החיוב הראשון מוצגים לפני ההזמנה.',
+                'כל חידוש מחויב במחיר שבו הצטרפת, בכרטיס השמור או בקישור לתשלום שנשלח במייל. שינוי מחיר במנוי קיים טעון הסכמה.',
+                $cancel,
+                'אם תשלום נכשל, ננסה שוב ונשלח מייל בכל פעם. אחרי הניסיון האחרון המנוי ' . $after . '.',
+                $remind,
+                'אין בכך כדי לגרוע מזכויות לפי חוק הגנת הצרכן.',
+            ];
+        } else {
+            $stop   = 'Payments stop within 3 business days at most' . ( $il ? '. Time you already paid for stays open until it ends, and the unused part of a yearly payment is refunded.' : ', and time you already paid for stays open until it ends.' );
+            $cancel = 'You can cancel any time in My account → Subscriptions' . ( $mail !== '' ? ', or by writing to us at ' . $mail : '' ) . '. ' . $stop;
+            $after  = $set['after'] === 'cancel' ? 'cancelled' : 'paused until you pay';
+            $remind = $year && $trial ? 'We remind you before a free trial ends and before a yearly renewal.' : ( $year ? 'We remind you before a yearly renewal.' : ( $trial ? 'We remind you before a free trial ends.' : '' ) );
+            $items  = [
+                'Some products are sold as subscriptions. The price, how often you pay, any free trial or sign-up fee, and the date of the first charge are shown before you order.',
+                'Each renewal is charged at the price you subscribed at, either to your saved card or by a payment link we email you. A price change for an existing subscription needs your OK.',
+                $cancel,
+                'If a payment fails, we try again and email you each time. After the last try the subscription is ' . $after . '.',
+                $remind,
+                'This doesn\'t limit any rights you have under consumer law.',
+            ];
+        }
+        $li = '';
+        foreach ( array_filter( $items ) as $item ) {
+            // Only the email link is HTML; the rest is plain text.
+            $li .= '<li>' . ( strpos( $item, '<a href="mailto:' ) !== false ? $item : esc_html( $item ) ) . '</li>';
+        }
+        return self::terms_marker() . '<ul>' . $li . '</ul>';
+    }
+
+    /** Settings → Subscriptions → "Your terms page": { page: { title, slug, status } | null, added }. */
+    public static function terms_state(): array {
+        $info = class_exists( 'Shop_Settings_Builder' ) && method_exists( 'Shop_Settings_Builder', 'role_page_info' ) ? Shop_Settings_Builder::role_page_info( 'terms', self::terms_marker() ) : null;
+        return [
+            'page'  => $info ? [ 'title' => $info['title'], 'slug' => $info['slug'], 'status' => $info['status'] ] : null,
+            'added' => $info ? (bool) $info['has'] : false,
+        ];
+    }
+
+    private static function terms_add() {
+        if ( ! class_exists( 'Shop_Settings_Builder' ) || ! method_exists( 'Shop_Settings_Builder', 'append_role_section' ) ) return new WP_Error( 'builder', 'The Store builder isn\'t ready on this store.' );
+        $res = Shop_Settings_Builder::append_role_section( 'terms', self::terms_html(), self::terms_marker() );
+        if ( is_wp_error( $res ) ) return $res;
+        return self::terms_state() + [ 'result' => $res ];
     }
 
     private static function d_list( array $p ): array {
@@ -1266,9 +1517,12 @@ class Qwoo_Subscriptions {
     public static function rest_cancel( WP_REST_Request $r ) {
         $s = self::get( absint( $r->get_param( 'id' ) ) );
         if ( ! $s || (int) $s['user_id'] !== get_current_user_id() ) return new WP_Error( 'missing', Qwoo_I18n::t( 'Not found.' ), [ 'status' => 404 ] );
-        if ( ! (int) $s['cancel_ok'] ) return new WP_Error( 'cancel', self::l( 'To cancel this subscription, contact the store.', 'כדי לבטל את המנוי הזה, אפשר לפנות לחנות.' ), [ 'status' => 403 ] );
+        if ( ! self::shopper_can_cancel( $s ) ) {
+            $mail = self::store_email();
+            return new WP_Error( 'cancel', $mail !== '' ? sprintf( self::l( 'To cancel this subscription, contact us at %s.', 'לביטול המנוי אפשר לפנות אלינו ב־%s.' ), $mail ) : self::l( 'To cancel this subscription, contact the store.', 'כדי לבטל את המנוי הזה, אפשר לפנות לחנות.' ), [ 'status' => 403 ] );
+        }
         $out = self::cancel( (int) $s['id'], 'shopper' );
-        return is_wp_error( $out ) ? $out : self::no_cache( self::view( self::get( (int) $s['id'] ), false ) );
+        return is_wp_error( $out ) ? $out : self::no_cache( self::view( self::get( (int) $s['id'] ), false ) + ( isset( $out['refund'] ) ? [ 'refund' => $out['refund'] ] : [] ) );
     }
 
     /* ---------------- AI (yallaflow-ai through the dashboard action) and the customer page ---------------- */

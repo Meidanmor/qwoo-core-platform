@@ -21,8 +21,8 @@ class Qwoo_Email_Render {
 
     const TYPES   = [ 'logo', 'heading', 'text', 'image', 'button', 'divider', 'spacer', 'video', 'menu', 'products', 'coupon', 'social', 'footer', 'order_items', 'order_totals', 'order_info', 'addresses', 'order_button', 'downloads', 'review_links', 'gift_header', 'gift_card', 'gift_message', 'gift_button', 'booking_details' ];
     const LAYOUTS = [ '1' => [ 1 ], '1-1' => [ 1, 1 ], '1-2' => [ 1, 2 ], '2-1' => [ 2, 1 ], '1-1-1' => [ 1, 1, 1 ], '1-3' => [ 1, 3 ], '3-1' => [ 3, 1 ], '1-1-1-1' => [ 1, 1, 1, 1 ] ];
-    const TARGETS = [ '', 'order', 'account', 'shop', 'pay', 'reset', 'product', 'booking', 'calendar' ];
-    const SHOW_IF = [ '', 'coupon', 'first', 'paid', 'shipping', 'note', 'buyers', 'new' ];
+    const TARGETS = [ '', 'order', 'account', 'shop', 'pay', 'reset', 'product', 'booking', 'calendar', 'course', 'courses', 'lesson' ];
+    const SHOW_IF = [ '', 'coupon', 'first', 'paid', 'shipping', 'note', 'buyers', 'new', 'new_account' ];
     const MAX_ROWS = 60;
 
     const FONTS = [
@@ -311,6 +311,9 @@ class Qwoo_Email_Render {
                 return $order && $order->get_shipping_method() !== '';
             case 'note':
                 return trim( (string) ( $ctx['note'] ?? '' ) ) !== '';
+            case 'new_account':
+                // Openly Courses' "Your course is ready": only when the purchase made the account.
+                return ! empty( $ctx['new_account'] );
             case 'first':
                 return $order && count( wc_get_orders( [ 'billing_email' => $order->get_billing_email(), 'status' => wc_get_is_paid_statuses(), 'limit' => 2, 'return' => 'ids' ] ) ) <= 1;
             case 'buyers':

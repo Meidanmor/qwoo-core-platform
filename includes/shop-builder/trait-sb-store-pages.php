@@ -365,6 +365,77 @@ trait SB_Store_Pages {
         return self::store_page_block( 'logo', array_merge( $start, [ 'link_home' => true ], $extra ) );
     }
 
+    /** The store's page with this role (privacy / terms / returns) as saved: { id, title, slug, status, has } or null. $marker: text to look for. */
+    public static function role_page_info( $role, $marker = '' ) {
+        foreach ( self::custom_pages_of( (array) get_option( 'shop_builder_options', [] ) ) as $page ) {
+            if ( ( $page['role'] ?? '' ) !== $role ) continue;
+            return [
+                'id'     => (string) $page['id'],
+                'title'  => (string) ( $page['title'] ?? '' ),
+                'slug'   => (string) ( $page['slug'] ?? '' ),
+                'status' => (string) ( $page['status'] ?? 'publish' ),
+                'has'    => $marker !== '' && strpos( wp_json_encode( $page['sections'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ), $marker ) !== false,
+            ];
+        }
+        return null;
+    }
+
+    /**
+     * Adds one text section at the end of the page with this role (Settings → Subscriptions → "Add the subscriptions
+     * section to my terms page"): in the saved page, and in the live page when the store publishes on itself and
+     * the page is live (only that file changes: the owner's other unpublished changes stay drafts). $marker: text
+     * that shows the section is already there (never added twice). Returns { added, live } or a WP_Error.
+     */
+    public static function append_role_section( $role, $html, $marker ) {
+        $options = (array) get_option( 'shop_builder_options', [] );
+        $pages   = self::custom_pages_of( $options );
+        $at      = null;
+        foreach ( $pages as $i => $page ) {
+            if ( ( $page['role'] ?? '' ) === $role ) {
+                $at = $i;
+                break;
+            }
+        }
+        if ( $at === null ) return new WP_Error( 'no_page', 'Your store has no terms page yet.' );
+        $page = $pages[ $at ];
+        if ( strpos( wp_json_encode( $page['sections'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ), $marker ) !== false ) {
+            return [ 'added' => false, 'already' => true, 'live' => false ];
+        }
+        $pages[ $at ]['sections']   = array_values( (array) ( $page['sections'] ?? [] ) );
+        $pages[ $at ]['sections'][] = self::text_section( $html );
+        $options['custom_pages']    = self::instance()->sanitize_custom_pages( $pages, self::custom_pages_of( $options ) );
+        update_option( 'shop_builder_options', $options );
+
+        // The section as saved (sanitized), for the live page.
+        $saved = null;
+        foreach ( self::custom_pages_of( $options ) as $p ) {
+            if ( (string) $p['id'] === (string) $page['id'] ) $saved = end( $p['sections'] );
+        }
+        $live = false;
+        if ( $saved && ( $page['status'] ?? 'publish' ) === 'publish' && class_exists( 'Qwoo_Site_Content' ) && Qwoo_Site_Content::enabled() ) {
+            $path = 'config/page-' . $page['id'] . '.json';
+            $json = Qwoo_Site_Content::live_json();
+            $data = is_array( $json[ $path ] ?? null ) ? $json[ $path ] : null;
+            if ( $data ) {
+                if ( strpos( wp_json_encode( $data['sections'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ), $marker ) === false ) {
+                    $out = self::output_sections( [ $saved ], static fn() => null );
+                    $data['sections']   = array_values( (array) ( $data['sections'] ?? [] ) );
+                    $data['sections'][] = $out[0] ?? null;
+                    $data['sections']   = array_values( array_filter( $data['sections'] ) );
+                    // Like Qwoo_Webp::refresh_live(): only this file changes in a new live version.
+                    $batch = function_exists( 'aps_github_start_batch' ) ? aps_github_start_batch() : null;
+                    if ( is_array( $batch ) && ( $batch['store'] ?? '' ) === 'local' ) {
+                        aps_github_batch_put_file( $batch, 'public/' . $path, aps_normalize_json( json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) ) );
+                        $live = empty( $batch['failed'] ) && Qwoo_Site_Content::finish_batch( $batch, 'Terms page: subscriptions section' ) !== false;
+                    }
+                } else {
+                    $live = true;
+                }
+            }
+        }
+        return [ 'added' => true, 'live' => $live ];
+    }
+
     /** One text section holding the whole page, for the ready-made pages. */
     private static function text_section( $html ) {
         return [ 'id' => self::new_id( 'sec' ), 'label' => '', 'enabled' => true, 'style' => [], 'blocks' => [ self::store_page_block( 'text_block', [ 'text' => $html ] ) ] ];

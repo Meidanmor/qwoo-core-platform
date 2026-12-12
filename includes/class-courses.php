@@ -434,8 +434,12 @@ class Qwoo_Courses {
         return $d !== '' ? untrailingslashit( $d ) : untrailingslashit( home_url() );
     }
 
-    /** "Your course is ready", with a set-password link for an account made now. */
-    private static function welcome( int $user_id, array $course_ids, bool $is_new ) {
+    /**
+     * "Your course is ready", with a set-password link for an account made now. A store email (Emails → "Your course
+     * is ready", course_ready): the owner edits it or turns it off; $force (the owner ticked "email them") sends it
+     * even when it's off. The plain text below is only the fallback when the design can't be drawn.
+     */
+    private static function welcome( int $user_id, array $course_ids, bool $is_new, bool $force = false ) {
         $user = get_user_by( 'id', $user_id );
         if ( ! $user ) return;
         $site   = self::storefront();
@@ -463,6 +467,28 @@ class Qwoo_Courses {
             }
         }
         $text .= "\n" . $store;
+        if ( class_exists( 'Qwoo_Store_Emails' ) ) {
+            $slugs = [];
+            foreach ( $course_ids as $cid ) {
+                $c = self::course( $cid );
+                if ( $c ) $slugs[] = $c->post_name;
+            }
+            $args = [
+                'first_name'  => (string) $user->first_name,
+                'course_name' => implode( ', ', $titles ),
+                // One course: its page; several: My account → My courses.
+                'course_url'  => count( $slugs ) === 1 ? $site . '/learn/' . rawurlencode( $slugs[0] ) : $site . '/my-account/courses',
+                'courses_url' => $site . '/my-account/courses',
+                'new_account' => false,
+            ];
+            if ( $is_new && isset( $key ) && ! is_wp_error( $key ) ) {
+                $args['new_account'] = true;
+                $args['reset_key']   = $key;
+                $args['user_login']  = $user->user_login;
+            }
+            $sent = Qwoo_Store_Emails::send_own( 'course_ready', $user->user_email, Qwoo_Store_Emails::default_subject( 'course_ready' ), $args, null, $force );
+            if ( $sent !== null ) return; // sent, or turned off by the owner
+        }
         wp_mail( $user->user_email, $subject, $text );
     }
 
@@ -1099,7 +1125,7 @@ class Qwoo_Courses {
         }
         $had = self::access( (int) $user->ID, $c->ID ) !== null;
         self::grant( (int) $user->ID, $c->ID, 'owner', 0, 0, min( 3650, absint( $p['days'] ?? 0 ) ) );
-        if ( ! $had && ! empty( $p['email_them'] ) ) self::welcome( (int) $user->ID, [ $c->ID ], $new );
+        if ( ! $had && ! empty( $p['email_them'] ) ) self::welcome( (int) $user->ID, [ $c->ID ], $new, true );
         return [ 'ok' => true, 'new_account' => $new ];
     }
 
@@ -1147,7 +1173,17 @@ class Qwoo_Courses {
             $text = self::l( 'Hi', 'היי' ) . ( $u->first_name ? ' ' . $u->first_name : '' ) . ",\n\n"
                 . self::l( 'Your question got an answer:', 'יש תשובה לשאלה שלך:' ) . "\n\n\"" . $q['body'] . "\"\n\n" . $body . "\n\n"
                 . self::l( 'See it in the lesson: ', 'אפשר לראות אותה בשיעור: ' ) . $link . "\n\n" . wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
-            wp_mail( $u->user_email, self::l( 'An answer to your question: ', 'תשובה לשאלה שלך: ' ) . $c->post_title, $text );
+            // A store email (Emails → "Answer to a question", course_answer); the plain text is the fallback.
+            $sent = class_exists( 'Qwoo_Store_Emails' ) ? Qwoo_Store_Emails::send_own( 'course_answer', $u->user_email, Qwoo_Store_Emails::default_subject( 'course_answer' ), [
+                'first_name'  => (string) $u->first_name,
+                'course_name' => $c->post_title,
+                'question'    => (string) $q['body'],
+                'answer'      => $body,
+                'lesson_url'  => $link,
+                'course_url'  => self::storefront() . '/learn/' . rawurlencode( $c->post_name ),
+                'courses_url' => self::storefront() . '/my-account/courses',
+            ] ) : null;
+            if ( $sent === null ) wp_mail( $u->user_email, self::l( 'An answer to your question: ', 'תשובה לשאלה שלך: ' ) . $c->post_title, $text );
         }
         return [ 'ok' => true ];
     }

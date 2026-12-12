@@ -49,6 +49,10 @@ class Qwoo_Store_Emails {
             'sub_trial_ending'          => [ 'name' => 'Free trial ending', 'when' => '3 days before a free trial ends', 'group' => 'customer', 'kind' => 'subscription' ],
             'sub_renewed'               => [ 'name' => 'Subscription renewed', 'when' => 'After each paid renewal (a receipt)', 'group' => 'customer', 'kind' => 'subscription' ],
             'sub_cancelled'             => [ 'name' => 'Subscription cancelled', 'when' => 'When a subscription is cancelled', 'group' => 'customer', 'kind' => 'subscription' ],
+            'sub_paused'                => [ 'name' => 'Subscription paused', 'when' => 'When the last retry of a payment fails and the subscription is paused', 'group' => 'customer', 'kind' => 'subscription' ],
+            // Openly Courses (Qwoo_Courses): access to a course, and the owner's answer to a student's question.
+            'course_ready'              => [ 'name' => 'Your course is ready', 'when' => 'When someone gets a course (bought, or added by you), with a link to choose a password for a new account', 'group' => 'customer', 'kind' => 'course' ],
+            'course_answer'             => [ 'name' => 'Answer to a question', 'when' => 'When you answer a student\'s question under a lesson', 'group' => 'customer', 'kind' => 'course' ],
             'gift_card_bounced'         => [ 'name' => 'Gift card not delivered', 'when' => 'When a gift card\'s email can\'t be delivered (to the buyer)', 'group' => 'customer', 'kind' => 'gift_notice' ],
             'booking_confirmed'         => [ 'name' => 'Booking confirmed', 'when' => 'When someone books a time (or pays for it)', 'group' => 'customer', 'kind' => 'booking' ],
             'booking_reminder'          => [ 'name' => 'Booking reminder', 'when' => 'Before a booking (Appointments → Settings → Reminders)', 'group' => 'customer', 'kind' => 'booking' ],
@@ -285,12 +289,25 @@ class Qwoo_Store_Emails {
             $rows[] = $text( self::l( 'Your credit now: {credit_balance}. It\'s valid until {credit_expiry}, and it\'s used at checkout when you\'re signed in.', 'הקרדיט שלך עכשיו: {credit_balance}. הוא בתוקף עד {credit_expiry}, ומשמש בקופה כשמחוברים לחשבון.' ) );
             $rows[] = $button( self::l( 'Shop with your credit', 'לקנייה עם הקרדיט' ), 'shop' );
         } elseif ( $def['kind'] === 'subscription' ) {
-            if ( in_array( $id, [ 'sub_payment_due', 'sub_payment_failed' ], true ) ) {
+            if ( $id === 'sub_payment_due' ) {
+                $rows[] = $button( self::l( 'Pay now', 'לתשלום עכשיו' ), 'pay' );
+                $rows[] = $text( self::l( 'Don\'t want it any more? Cancel in My account → Subscriptions.', 'לא צריך יותר? אפשר לבטל בחשבון שלי ← מנויים.' ) );
+            } elseif ( in_array( $id, [ 'sub_payment_failed', 'sub_paused' ], true ) ) {
                 $rows[] = $button( self::l( 'Pay now', 'לתשלום עכשיו' ), 'pay' );
                 $rows[] = $text( self::l( 'You can also pay, or cancel, from My account → Subscriptions.', 'אפשר גם לשלם, או לבטל, מהחשבון שלי ← מנויים.' ) );
             } else {
                 $rows[] = $button( self::l( 'My subscriptions', 'המנויים שלי' ), 'account' );
             }
+        } elseif ( $id === 'course_ready' ) {
+            $rows[] = $button( self::l( 'Start learning', 'להתחלת הלימוד' ), 'course' );
+            // Only for an account made with this purchase: the password link (a button with no address isn't drawn).
+            $rows[] = self::row( self::b( 'text', [ 'html' => '<p>' . esc_html( self::l( 'We made an account for you with this email. Choose your password here:', 'פתחנו לך חשבון עם המייל הזה. בוחרים סיסמה כאן:' ) ) . '</p>', 'size' => 15, 'padV' => 4, 'showIf' => 'new_account' ] ) );
+            $rows[] = $button( self::l( 'Choose your password', 'בחירת סיסמה' ), 'reset' );
+            $rows[] = $text( self::l( 'All your courses are in My account → My courses.', 'כל הקורסים שלך נמצאים בחשבון שלי ← הקורסים שלי.' ) );
+            $rows[] = $button( self::l( 'My courses', 'הקורסים שלי' ), 'courses' );
+        } elseif ( $id === 'course_answer' ) {
+            $rows[] = self::row( self::b( 'text', [ 'html' => '<p>"{question}"</p><p><b>{answer}</b></p>', 'size' => 15, 'padV' => 8 ] ) );
+            $rows[] = $button( self::l( 'See it in the lesson', 'לצפייה בשיעור' ), 'lesson' );
         } elseif ( $def['kind'] === 'care' ) {
             // The owner's text (Appointments → Settings), filled in for the customer, and the link.
             $rows[] = $text( '{care_text}' );
@@ -347,12 +364,15 @@ class Qwoo_Store_Emails {
             case 'back_in_stock':             return [ 'title' => self::l( 'It\'s back', 'זה חזר למלאי' ), 'text' => self::l( 'Good news: {product_name} is back in stock at {store_name}. Get it before it\'s gone again.', 'חדשות טובות: {product_name} חזר למלאי ב{store_name}. כדאי למהר לפני שייגמר שוב.' ) ];
             case 'review_request':            return [ 'title' => self::l( 'How was your order?', 'איך הייתה ההזמנה?' ), 'text' => self::l( 'Thank you for your order from {store_name}. We\'d love to hear what you think. It only takes a minute:', 'תודה על ההזמנה מ{store_name}. נשמח לשמוע מה דעתך. זה לוקח רק דקה:' ) ];
             case 'gift_card':                 return [ 'title' => self::l( '{sender_name} sent you a {store_name} gift card', '{sender_name} שלחו לך כרטיס מתנה מ{store_name}' ), 'text' => '' ];
-            case 'sub_payment_due':           return [ 'title' => self::l( 'Your {product_name} payment is due', 'הגיע זמן התשלום על {product_name}' ), 'text' => self::l( 'Hi {first_name}, your {product_name} subscription renews now: {sub_amount} {sub_period}. Pay with the button below to keep it going.', 'היי {first_name}, המנוי {product_name} מתחדש עכשיו: {sub_amount} {sub_period}. אפשר לשלם בכפתור למטה כדי שהמנוי ימשיך.' ) ];
-            case 'sub_payment_failed':        return [ 'title' => self::l( 'Your {product_name} payment didn\'t go through', 'התשלום על {product_name} לא עבר' ), 'text' => self::l( 'Hi {first_name}, we couldn\'t take {sub_amount} for your {product_name} subscription. Pay with the button below, with the same card or another one.', 'היי {first_name}, לא הצלחנו לחייב {sub_amount} על המנוי {product_name}. אפשר לשלם בכפתור למטה, באותו כרטיס או בכרטיס אחר.' ) ];
-            case 'sub_renewal_reminder':      return [ 'title' => self::l( 'Your {product_name} renews on {sub_next_date}', 'המנוי {product_name} מתחדש ב־{sub_next_date}' ), 'text' => self::l( 'Hi {first_name}, a reminder: your {product_name} subscription renews on {sub_next_date} for {sub_amount}. Nothing to do if you\'re staying. To stop it, cancel from My account before that day.', 'היי {first_name}, תזכורת: המנוי {product_name} מתחדש ב־{sub_next_date} ב־{sub_amount}. אם ממשיכים, אין צורך לעשות דבר. כדי לעצור, אפשר לבטל מהחשבון שלי לפני התאריך.' ) ];
-            case 'sub_trial_ending':          return [ 'title' => self::l( 'Your free trial of {product_name} ends soon', 'תקופת הניסיון של {product_name} נגמרת בקרוב' ), 'text' => self::l( 'Hi {first_name}, your free trial ends on {sub_next_date}. Then it\'s {sub_amount} {sub_period}. To stop before that, cancel from My account.', 'היי {first_name}, תקופת הניסיון נגמרת ב־{sub_next_date}. אחר כך {sub_amount} {sub_period}. כדי לעצור לפני כן, אפשר לבטל מהחשבון שלי.' ) ];
+            case 'sub_payment_due':           return [ 'title' => self::l( 'Your {product_name} subscription renews on {sub_next_date}', 'המנוי שלך ל{product_name} מתחדש ב־{sub_next_date}' ), 'text' => self::l( 'Hi {first_name}, your {product_name} subscription renews on {sub_next_date}: {sub_amount}. Pay with the button below to keep it.', 'היי {first_name}, המנוי שלך ל{product_name} מתחדש ב־{sub_next_date}: {sub_amount}. לתשלום ולהמשך המנוי אפשר ללחוץ על הכפתור למטה.' ) ];
+            case 'sub_payment_failed':        return [ 'title' => self::l( 'Your {product_name} payment didn\'t go through', 'התשלום על {product_name} לא עבר' ), 'text' => self::l( 'Hi {first_name}, we couldn\'t take the {sub_amount} payment for your {product_name} subscription. {sub_next_try} To pay now or update your card, use the button below.', 'היי {first_name}, לא הצלחנו לגבות {sub_amount} עבור המנוי ל{product_name}. {sub_next_try} לתשלום עכשיו או לעדכון הכרטיס אפשר ללחוץ על הכפתור למטה.' ) ];
+            case 'sub_renewal_reminder':      return [ 'title' => self::l( 'Your {product_name} subscription renews on {sub_next_date}', 'המנוי ל{product_name} מתחדש ב־{sub_next_date}' ), 'text' => self::l( 'Hi {first_name}, your {product_name} subscription renews on {sub_next_date}. From then you\'ll pay {sub_amount} {sub_period}. To cancel before that: My account → Subscriptions.', 'היי {first_name}, המנוי ל{product_name} מתחדש ב־{sub_next_date}. מאז התשלום הוא {sub_amount} {sub_period}. לביטול לפני כן: החשבון שלי ← מנויים.' ) ];
+            case 'sub_trial_ending':          return [ 'title' => self::l( 'Your {product_name} trial ends on {sub_next_date}', 'תקופת הניסיון ל{product_name} מסתיימת ב־{sub_next_date}' ), 'text' => self::l( 'Hi {first_name}, your {product_name} trial ends on {sub_next_date}. From then you\'ll pay {sub_amount} {sub_period}. To cancel before that: My account → Subscriptions.', 'היי {first_name}, תקופת הניסיון ל{product_name} מסתיימת ב־{sub_next_date}. מאז התשלום הוא {sub_amount} {sub_period}. לביטול לפני כן: החשבון שלי ← מנויים.' ) ];
             case 'sub_renewed':               return [ 'title' => self::l( 'Your {product_name} subscription renewed', 'המנוי {product_name} חודש' ), 'text' => self::l( 'Hi {first_name}, we received {sub_amount} for {product_name}. The next charge is on {sub_next_date}.', 'היי {first_name}, קיבלנו {sub_amount} על {product_name}. החיוב הבא ב־{sub_next_date}.' ) ];
-            case 'sub_cancelled':             return [ 'title' => self::l( 'Your {product_name} subscription was cancelled', 'המנוי {product_name} בוטל' ), 'text' => self::l( 'Hi {first_name}, your {product_name} subscription was cancelled and you won\'t be charged again. What you paid for stays open until {sub_next_date}.', 'היי {first_name}, המנוי {product_name} בוטל ולא יהיו חיובים נוספים. מה ששולם נשאר פתוח עד {sub_next_date}.' ) ];
+            case 'sub_cancelled':             return [ 'title' => self::l( 'Your {product_name} subscription is cancelled', 'המנוי ל{product_name} בוטל' ), 'text' => self::l( 'Hi {first_name}, your {product_name} subscription is cancelled. No more payments will be charged. {sub_cancel_note}', 'היי {first_name}, המנוי ל{product_name} בוטל. לא ייגבו יותר תשלומים. {sub_cancel_note}' ) ];
+            case 'sub_paused':                return [ 'title' => self::l( 'Your {product_name} subscription is paused', 'המנוי ל{product_name} הושהה' ), 'text' => self::l( 'Hi {first_name}, your {product_name} subscription is paused because the payment didn\'t go through. Pay {sub_amount} with the button below and it starts again.', 'היי {first_name}, המנוי ל{product_name} הושהה כי התשלום לא עבר. אחרי תשלום של {sub_amount} בכפתור למטה הוא חוזר לפעול.' ) ];
+            case 'course_ready':              return [ 'title' => self::l( 'Your course is ready: {course_name}', 'הקורס שלך מוכן: {course_name}' ), 'text' => self::l( 'Hi {first_name}, you can start learning now.', 'היי {first_name}, אפשר להתחיל ללמוד עכשיו.' ) ];
+            case 'course_answer':             return [ 'title' => self::l( 'An answer to your question: {course_name}', 'תשובה לשאלה שלך: {course_name}' ), 'text' => self::l( 'Hi {first_name}, your question got an answer.', 'היי {first_name}, יש תשובה לשאלה שלך.' ) ];
             case 'credit_added':              return [ 'title' => self::l( 'You have {credit_amount} credit', 'קיבלת {credit_amount} קרדיט' ), 'text' => self::l( 'Hi {first_name}, {credit_amount} credit was added to your account at {store_name}.', 'היי {first_name}, {credit_amount} קרדיט נוסף לחשבון שלך ב{store_name}.' ) ];
             case 'gift_card_bounced':         return [ 'title' => self::l( 'We couldn\'t deliver your gift card', 'לא הצלחנו למסור את כרטיס המתנה שלך' ), 'text' => self::l( 'Hi {first_name}, the gift card for {recipient_name} couldn\'t be delivered to {recipient_email}. Reply to this email with the right address and we\'ll send it again.', 'היי {first_name}, לא הצלחנו למסור את כרטיס המתנה של {recipient_name} לכתובת {recipient_email}. אפשר להשיב למייל הזה עם הכתובת הנכונה ונשלח אותו שוב.' ) ];
             case 'booking_confirmed':         return [ 'title' => self::l( 'See you soon, {first_name}', 'נתראה בקרוב, {first_name}' ), 'text' => self::l( 'Your booking for {service_name} is confirmed.', 'התור שלך ל{service_name} נקבע.' ) ];
@@ -380,6 +400,11 @@ class Qwoo_Store_Emails {
             case 'no_stock':                  return [ 'title' => self::l( '{product_name} sold out', '{product_name} אזל מהמלאי' ), 'text' => self::l( 'It\'s out of stock now.', 'הוא אזל מהמלאי עכשיו.' ) ];
         }
         return [ 'title' => '{store_name}', 'text' => '' ];
+    }
+
+    /** The email's ready-made subject (its title), with {tokens} still in it. */
+    public static function default_subject( string $id ): string {
+        return self::copy_for( $id )['title'];
     }
 
     public static function design_for( string $id ): array {
@@ -454,6 +479,10 @@ class Qwoo_Store_Emails {
             if ( $set !== '' ) $urls['account'] = $set;
         }
         if ( ! empty( $args['product_url'] ) ) $urls['product'] = (string) $args['product_url'];
+        // Openly Courses: the course, My account → My courses, the lesson with the answer.
+        foreach ( [ 'course' => 'course_url', 'courses' => 'courses_url', 'lesson' => 'lesson_url' ] as $to => $key ) {
+            if ( ! empty( $args[ $key ] ) ) $urls[ $to ] = (string) $args[ $key ];
+        }
         // Subscriptions: the storefront's pay page for the renewal order (/pay/<order>?key=…).
         if ( ! empty( $args['pay_url'] ) ) $urls['pay'] = (string) $args['pay_url'];
         // Appointments: the shopper's manage link (the owner's: the booking in the dashboard), "Add to Google Calendar".
@@ -500,6 +529,13 @@ class Qwoo_Store_Emails {
             '{sub_amount}'      => (string) ( $args['sub_amount'] ?? '' ),
             '{sub_period}'      => (string) ( $args['sub_period'] ?? '' ),
             '{sub_next_date}'   => (string) ( $args['sub_next_date'] ?? '' ),
+            '{sub_next_try}'    => (string) ( $args['sub_next_try'] ?? '' ),
+            '{sub_refund}'      => (string) ( $args['sub_refund'] ?? '' ),
+            '{sub_ends_at}'     => (string) ( $args['sub_ends_at'] ?? '' ),
+            '{sub_cancel_note}' => (string) ( $args['sub_cancel_note'] ?? '' ),
+            '{course_name}'     => (string) ( $args['course_name'] ?? '' ),
+            '{question}'        => (string) ( $args['question'] ?? '' ),
+            '{answer}'          => (string) ( $args['answer'] ?? '' ),
         ];
         if ( ! $order && isset( $args['first_name'] ) ) $out['{first_name}'] = (string) $args['first_name'];
         if ( $order ) {
@@ -527,6 +563,7 @@ class Qwoo_Store_Emails {
             'note'         => (string) ( $args['customer_note'] ?? '' ),
             'review_links' => (array) ( $args['review_links'] ?? [] ),
             'booking'      => is_array( $args['booking'] ?? null ) ? $args['booking'] : null,
+            'new_account'  => ! empty( $args['new_account'] ),
             // Come-back messages: the customer can stop them (their booking page asks once more).
             'footer'       => is_array( $args['ad_footer'] ?? null ) ? self::ad_footer( $args['ad_footer'] ) : ( ! empty( $args['optout_url'] ) ? '<a href="' . esc_url( (string) $args['optout_url'] ) . '" style="color:#77748b;">' . esc_html( self::l( 'Don\'t want these messages? Stop them', 'לא רוצים לקבל הודעות כאלה? אפשר להפסיק' ) ) . '</a>' : '' ),
         ];
@@ -718,7 +755,18 @@ class Qwoo_Store_Emails {
                 break;
             case 'subscription':
                 $tokens  = [ 'first_name', 'product_name', 'sub_amount', 'sub_period', 'sub_next_date', 'store_name' ];
+                if ( $id === 'sub_payment_failed' ) $tokens[] = 'sub_next_try';
+                if ( $id === 'sub_cancelled' ) array_push( $tokens, 'sub_cancel_note', 'sub_refund', 'sub_ends_at' );
                 $targets = [ 'shop', 'account', 'pay' ];
+                break;
+            case 'course':
+                $tokens  = [ 'first_name', 'course_name', 'store_name' ];
+                $targets = [ 'shop', 'account', 'course', 'courses' ];
+                if ( $id === 'course_ready' ) $targets[] = 'reset';
+                if ( $id === 'course_answer' ) {
+                    array_push( $tokens, 'question', 'answer' );
+                    $targets[] = 'lesson';
+                }
                 break;
             case 'gift_notice':
                 $tokens = [ 'first_name', 'recipient_name', 'recipient_email', 'store_name' ];
@@ -863,7 +911,15 @@ class Qwoo_Store_Emails {
             $args += [ 'first_name' => 'Dana', 'credit_amount' => html_entity_decode( wp_strip_all_tags( wc_price( 42.9 ) ), ENT_QUOTES ), 'credit_balance' => html_entity_decode( wp_strip_all_tags( wc_price( 64.5 ) ), ENT_QUOTES ), 'credit_expiry' => wp_date( get_option( 'date_format' ), strtotime( '+12 months' ) ) ];
         }
         if ( $def['kind'] === 'subscription' ) {
-            $args += [ 'first_name' => 'Dana', 'product_name' => self::l( 'Monthly coffee box', 'קופסת קפה חודשית' ), 'sub_amount' => html_entity_decode( wp_strip_all_tags( wc_price( 99 ) ), ENT_QUOTES ), 'sub_period' => self::l( 'a month', 'לחודש' ), 'sub_next_date' => wp_date( get_option( 'date_format' ), strtotime( '+7 days' ) ), 'pay_url' => $home ];
+            $soon  = wp_date( get_option( 'date_format' ), strtotime( '+7 days' ) );
+            $args += [ 'first_name' => 'Dana', 'product_name' => self::l( 'Monthly coffee box', 'קופסת קפה חודשית' ), 'sub_amount' => html_entity_decode( wp_strip_all_tags( wc_price( 99 ) ), ENT_QUOTES ), 'sub_period' => self::l( 'a month', 'לחודש' ), 'sub_next_date' => $soon, 'pay_url' => $home,
+                'sub_next_try' => sprintf( self::l( 'We\'ll try again on %s.', 'ננסה שוב ב־%s.' ), $soon ), 'sub_ends_at' => $soon, 'sub_refund' => '',
+                'sub_cancel_note' => sprintf( self::l( 'You can use it until %s.', 'אפשר להמשיך להשתמש בו עד %s.' ), $soon ) ];
+        }
+        if ( $def['kind'] === 'course' ) {
+            $args += [ 'first_name' => 'Dana', 'course_name' => self::l( 'Sourdough at home', 'מחמצת בבית' ), 'course_url' => $home, 'courses_url' => $home, 'lesson_url' => $home,
+                'new_account' => true, 'reset_key' => 'sample', 'user_login' => 'dana',
+                'question' => self::l( 'How long should the dough rest?', 'כמה זמן הבצק צריך לנוח?' ), 'answer' => self::l( 'About 12 hours in the fridge, then an hour at room temperature.', 'בערך 12 שעות במקרר, ואז שעה בטמפרטורת החדר.' ) ];
         }
         if ( $def['kind'] === 'booking' ) {
             $when  = strtotime( '+2 days 10:00' );
@@ -914,7 +970,7 @@ class Qwoo_Store_Emails {
         $list   = array_column( self::overview()['emails'], null, 'id' );
         $row    = $list[ $id ] ?? [];
         $tokens = [ '{first_name}' => 'Dana', '{last_name}' => 'Levi', '{order_number}' => '1042', '{store_name}' => html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ), '{product_name}' => self::l( 'Example product', 'מוצר לדוגמה' ), '{order_total}' => '', '{order_date}' => '', '{stock}' => '2', '{user_login}' => 'dana', '{customer_note}' => '', '{site_title}' => html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ), '{order_date_short}' => '', '{recipient_name}' => 'Noa', '{recipient_email}' => 'noa@example.com', '{sender_name}' => self::l( 'Dana and Yoni', 'דנה ויוני' ), '{gift_amount}' => html_entity_decode( wp_strip_all_tags( wc_price( 200 ) ), ENT_QUOTES ),
-            '{service_name}' => self::l( 'Cut & blow-dry', 'תספורת ופן' ), '{booking_date}' => wp_date( 'l, j F Y', strtotime( '+2 days' ) ), '{booking_time}' => '10:00', '{booking_place}' => self::l( '12 Herzl St', 'הרצל 12' ), '{customer_name}' => 'Dana Levi' ];
+            '{service_name}' => self::l( 'Cut & blow-dry', 'תספורת ופן' ), '{booking_date}' => wp_date( 'l, j F Y', strtotime( '+2 days' ) ), '{booking_time}' => '10:00', '{booking_place}' => self::l( '12 Herzl St', 'הרצל 12' ), '{customer_name}' => 'Dana Levi', '{course_name}' => self::l( 'Sourdough at home', 'מחמצת בבית' ), '{sub_next_date}' => wp_date( get_option( 'date_format' ), strtotime( '+7 days' ) ) ];
         $subject = strtr( (string) ( ( $row['subject'] ?? '' ) ?: ( $row['default_subject'] ?? '' ) ), $tokens );
         $sent = wp_mail( $to, '[Test] ' . $subject, self::sample_html( $id, $design ), [ 'Content-Type: text/html; charset=UTF-8' ] );
         return $sent ? [ 'ok' => true ] : new WP_Error( 'mail', 'The test couldn\'t be sent.' );
