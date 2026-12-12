@@ -3392,6 +3392,10 @@ abstract class Shop_Builder_Constants {
                             'slide_transition' => [ 'type' => 'select', 'label' => 'Change Effect', 'tab' => 'content', 'default' => 'slide',
                                     'options' => [ 'slide' => 'Slide', 'fade' => 'Fade' ], 'show_if' => [ 'source' => 'slides' ] ],
                             'slow_zoom' => [ 'type' => 'toggle', 'label' => 'Slow zoom on each slide', 'tab' => 'content', 'show_if' => [ 'source' => 'slides' ] ],
+                            'content_motion' => [ 'type' => 'select', 'label' => 'Slide Text Comes In', 'tab' => 'content', 'default' => 'none',
+                                    'options' => [ 'none' => 'At once', 'rise' => 'Rising, one after another', 'fade' => 'Fading in, one after another', 'from_side' => 'From the side, one after another' ],
+                                    'help' => 'Plays each time a slide is shown. Shoppers who turned off motion on their device see the text at once.',
+                                    'show_if' => [ 'source' => 'slides' ] ],
 
                             'slide_height'  => [ 'type' => 'length', 'label' => 'Slide Height', 'tab' => 'style', 'group' => 'Size', 'responsive' => true,
                                     'default' => [ 'desktop' => '560px', 'tablet' => '440px', 'mobile' => '380px' ], 'show_if' => [ 'source' => 'slides' ] ],
