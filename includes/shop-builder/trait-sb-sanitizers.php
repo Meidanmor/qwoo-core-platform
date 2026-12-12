@@ -197,7 +197,7 @@ trait SB_Sanitizers {
                 return sanitize_textarea_field( is_scalar( $value ) ? (string) $value : '' );
 
             case 'rich_text':
-                return self::text_colors( self::copy_codes( wp_kses( is_scalar( $value ) ? (string) $value : '', self::RICH_TEXT_ALLOWED_TAGS ) ) );
+                return self::text_colors( self::copy_codes( self::kses_keep_popups( is_scalar( $value ) ? (string) $value : '', self::RICH_TEXT_ALLOWED_TAGS ) ) );
 
             // The HTML block's code, kept as the owner wrote it: the storefront only ever runs it inside a sealed
             // frame on another address, never in the page (aura HtmlBlock.vue). Valid UTF-8, no NUL, size cap.
@@ -404,9 +404,20 @@ trait SB_Sanitizers {
         return ( $id > 0 && get_post_type( $id ) === 'attachment' ) ? $id : 0;
     }
 
+    /**
+     * wp_kses that keeps "#popup:pp_…" links (a popup opener inside rich text). kses reads "#popup" as an unknown
+     * protocol and dropped it, leaving href="pp_…" (a 404, store 78, 2026-12-12). Only well-formed popup ids are kept.
+     */
+    private static function kses_keep_popups( string $html, $tags ): string {
+        $mark = 'qwoo-popup-link-';
+        $html = preg_replace( '/(href\s*=\s*["\'])#popup:(pp_[A-Za-z0-9]{3,20})(["\'])/i', '$1#' . $mark . '$2$3', $html );
+        $html = wp_kses( $html, $tags );
+        return str_replace( '#' . $mark, '#popup:', $html );
+    }
+
     /** Text block HTML: whitelisted tags; links opening in a new tab get rel=noopener. */
     private static function sanitize_html_value( $html ) {
-        $html = self::text_colors( self::copy_codes( wp_kses( $html, self::HTML_ALLOWED_TAGS ) ) );
+        $html = self::text_colors( self::copy_codes( self::kses_keep_popups( $html, self::HTML_ALLOWED_TAGS ) ) );
         return preg_replace_callback( '/<a\s[^>]*target=("|\')_blank\1[^>]*>/i', function ( $m ) {
             return stripos( $m[0], 'rel=' ) === false
                     ? substr( $m[0], 0, -1 ) . ' rel="noopener noreferrer">'

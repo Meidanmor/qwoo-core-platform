@@ -132,6 +132,8 @@ class Qwoo_Site_Content {
         if ( class_exists( 'Qwoo_Accessibility' ) ) $body += Qwoo_Accessibility::site_fields();
         // Store builder → Floating buttons: their places, read live by the storefront.
         if ( class_exists( 'Qwoo_Floating_Buttons' ) ) $body += Qwoo_Floating_Buttons::site_fields();
+        // Marketing → Cashback: the percent, for the Product Price block's "You'll get ₪X back" line (live, no publish).
+        if ( class_exists( 'Qwoo_Cashback' ) ) $body += Qwoo_Cashback::site_fields();
         // Products → Product settings → Product options (live, no publish).
         if ( class_exists( 'Qwoo_Platform_Dashboard' ) ) $body['product_start'] = Qwoo_Platform_Dashboard::product_start();
         // Settings → General → Faster pictures: the storefront offers the WebP copies (live, no publish).

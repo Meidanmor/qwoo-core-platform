@@ -1775,6 +1775,11 @@ abstract class Shop_Builder_Constants {
                     'fields' => [
                             'align'    => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'style', 'default' => 'default', 'options' => self::ALIGN_OPTIONS ],
                             'ts:price' => [ 'type' => 'text_style', 'label' => 'Price' ],
+                            'cashback'      => [ 'type' => 'toggle', 'label' => 'Show The Cashback For This Price', 'tab' => 'content', 'default' => false,
+                                    'help' => 'Marketing → Cashback on: "You\'ll get ₪X back as credit", worked out from the price (and the chosen option). Shoppers who aren\'t signed in get a sign-in link.' ],
+                            'cashback_text' => [ 'type' => 'text', 'label' => 'Cashback Text', 'tab' => 'content', 'default' => '', 'show_if' => [ 'cashback' => true ],
+                                    'help' => 'Empty = the built-in text. {amount} = the credit.' ],
+                            'ts:cashback'   => [ 'type' => 'text_style', 'label' => 'Cashback Text', 'parts' => [ 'font', 'size', 'weight', 'color' ], 'show_if' => [ 'cashback' => true ] ],
                     ],
             ],
             'product_description' => [

@@ -117,7 +117,15 @@ class Qwoo_Cashback {
         $now = self::settings();
         $new = self::clean( array_merge( $now, array_intersect_key( $p, self::defaults() ) ) );
         update_option( self::OPTION, $new, false );
+        // The storefront reads the percent from the live pointer (site_fields).
+        if ( class_exists( 'Qwoo_Site_Content' ) ) Qwoo_Site_Content::write_pointer();
         return self::dashboard_state();
+    }
+
+    /** For the live pointer (current.json): { cashback: { percent } } while cashback is on, else nothing. */
+    public static function site_fields(): array {
+        $s = self::settings();
+        return $s['on'] && (float) $s['percent'] > 0 ? [ 'cashback' => [ 'percent' => (float) $s['percent'] ] ] : [];
     }
 
     private static function pct_label( array $s ): string {
