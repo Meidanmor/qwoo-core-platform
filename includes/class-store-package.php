@@ -497,12 +497,19 @@ class Qwoo_Store_Package {
                 'type' => (string) $a->attribute_type, 'order_by' => (string) $a->attribute_orderby,
                 // Names in the extra languages: the option's own ({ lang: { name } }) and each value's (term meta).
                 'i18n' => (object) array_map( static fn( $n ) => [ 'name' => (string) $n ], Qwoo_Translations::attr_names( (int) $a->attribute_id ) ),
-                'terms' => is_wp_error( $terms ) ? [] : array_map( static fn( $t ) => [ 'id' => (int) $t->term_id, 'name' => $t->name, 'slug' => $t->slug, 'description' => $t->description, 'order' => (int) get_term_meta( $t->term_id, 'order', true ), 'i18n' => (object) Qwoo_Translations::get( (int) $t->term_id, true ) ], $terms ),
+                'terms' => is_wp_error( $terms ) ? [] : array_map( static fn( $t ) => [ 'id' => (int) $t->term_id, 'name' => $t->name, 'slug' => $t->slug, 'description' => $t->description, 'order' => (int) get_term_meta( $t->term_id, 'order', true ), 'i18n' => (object) Qwoo_Translations::get( (int) $t->term_id, true ), 'swatch' => self::swatch( (int) $t->term_id ) ], $terms ),
             ];
         }
         self::put( 'attributes.json', [ 'items' => $items, 'next' => null ] );
         self::$ex['counts']['attributes'] = count( $items );
         return true;
+    }
+
+    /** A value's colour swatch for the file (Qwoo_Swatches): colours, and its picture as a media reference. */
+    private static function swatch( int $term_id ) {
+        $v = Qwoo_Swatches::get( $term_id );
+        if ( ! empty( $v['img'] ) ) $v['img'] = self::image( (int) $v['img'] );
+        return $v ?: null;
     }
 
     private static function term_item( WP_Term $t ) {

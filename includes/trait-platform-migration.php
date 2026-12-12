@@ -1089,6 +1089,12 @@ trait Qwoo_Platform_Migration {
                 if ( $id && self::mig_is_package() && is_array( $t['i18n'] ?? null ) ) {
                     self::mig_save_i18n( 'term', $id, $t['i18n'], true );
                 }
+                // Its colour swatch (store files from 2026-12-12 on); the picture comes through the file's media.
+                if ( $id && self::mig_is_package() && is_array( $t['swatch'] ?? null ) ) {
+                    $sw = $t['swatch'];
+                    $sw['img'] = ! empty( $sw['img'] ) ? (int) self::mig_image( $sw['img'] ) : 0;
+                    Qwoo_Swatches::save( (int) $id, $sw );
+                }
             }
             self::mig_count( 'attributes', $state );
         }

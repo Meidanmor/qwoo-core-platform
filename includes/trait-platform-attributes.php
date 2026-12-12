@@ -110,7 +110,7 @@ trait Qwoo_Platform_Attributes {
                 return self::bad( "\"$value\" is there twice." );
             }
             $seen[ $lower ] = true;
-            $values[]       = [ 'id' => $id, 'name' => $value, 'translations' => is_array( $v['translations'] ?? null ) ? $v['translations'] : null ];
+            $values[]       = [ 'id' => $id, 'name' => $value, 'translations' => is_array( $v['translations'] ?? null ) ? $v['translations'] : null, 'swatch' => array_key_exists( 'swatch', $v ) ? ( is_array( $v['swatch'] ) ? $v['swatch'] : [] ) : null ];
         }
         $gone = array_diff( array_keys( $existing ), array_column( $values, 'id' ) );
         foreach ( $gone as $id ) {
@@ -154,6 +154,8 @@ trait Qwoo_Platform_Attributes {
             if ( $v['translations'] !== null ) {
                 Qwoo_Translations::save_value( $term_id, $v['translations'] );
             }
+            // Its colour swatch (Qwoo_Swatches): not sent = kept, null / empty = removed.
+            Qwoo_Swatches::save( (int) $term_id, $v['swatch'] );
         }
         if ( is_array( $f['translations'] ?? null ) ) {
             Qwoo_Translations::save_attr_names( (int) $a->id, $f['translations'] );
@@ -212,6 +214,7 @@ trait Qwoo_Platform_Attributes {
                 'name'         => html_entity_decode( $term->name, ENT_QUOTES ),
                 'products'     => $counts[ (int) $term->term_id ] ?? 0,
                 'translations' => Qwoo_Translations::value_for_dashboard( (int) $term->term_id ),
+                'swatch'       => Qwoo_Swatches::for_dashboard( (int) $term->term_id ),
             ];
         }
         return [

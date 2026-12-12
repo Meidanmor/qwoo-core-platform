@@ -75,6 +75,7 @@ function qwoo_get_cron_url() {
 require_once QWOO_PATH . 'includes/class-i18n.php';
 require_once QWOO_PATH . 'includes/class-store-language.php';
 require_once QWOO_PATH . 'includes/class-translations.php';
+require_once QWOO_PATH . 'includes/class-swatches.php';
 require_once QWOO_PATH . 'includes/class-attribute-order.php';
 require_once QWOO_PATH . 'includes/security.php';
 require_once QWOO_PATH . 'includes/rate-limiter.php';
