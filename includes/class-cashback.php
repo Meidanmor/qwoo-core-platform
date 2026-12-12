@@ -396,7 +396,8 @@ class Qwoo_Cashback {
             if ( ! empty( $a['credit'] ) ) $used += (float) $a['amount'];
         }
         $earn = 0.0;
-        if ( $s['on'] && $user && $cart ) {
+        // What this cart gives back: for a visitor too ("Sign in and get ₪X back", Cart Totals / Order Summary).
+        if ( $s['on'] && $cart ) {
             $base = Qwoo_Gift_Cards::cart_products( $cart );
             if ( $s['shipping'] ) $base += (float) $cart->get_shipping_total() + (float) $cart->get_shipping_tax();
             $earn = self::round( max( 0, $base - $paid ) * $s['percent'] / 100 );
@@ -412,7 +413,8 @@ class Qwoo_Cashback {
             'balance'   => self::minor( $bal ),
             'use'       => self::wants(),
             'amount'    => self::minor( $used ),
-            'earn'      => self::minor( $earn ),
+            'earn'      => self::minor( $user ? $earn : 0 ),
+            'could_earn'=> self::minor( $earn ), // visitors: what signing in would give back
             'max_share' => (int) $s['max_share'],
             'notice'    => $notice, // {login} stays: the storefront makes it the sign-in link
         ];
