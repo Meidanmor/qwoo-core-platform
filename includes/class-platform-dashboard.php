@@ -715,6 +715,12 @@ class Qwoo_Platform_Dashboard {
         $page     = max( 1, min( 1000, (int) ( $params['page'] ?? 1 ) ) );
         $search   = mb_substr( sanitize_text_field( (string) ( $params['search'] ?? '' ) ), 0, 100 );
         $filter   = (string) ( $params['filter'] ?? '' );
+        // "<status>--kind_<type>": a status chip and a product type together (2026-12-12).
+        $kind_f   = '';
+        foreach ( explode( '--', $filter ) as $part ) {
+            if ( str_starts_with( $part, 'kind_' ) ) $kind_f = $part;
+        }
+        $filter   = (string) ( array_values( array_filter( explode( '--', $filter ), static fn( $x ) => ! str_starts_with( $x, 'kind_' ) ) )[0] ?? '' );
         $sort     = array_key_exists( (string) ( $params['sort'] ?? '' ), self::PRODUCT_SORTS ) ? (string) $params['sort'] : 'newest';
         $category = absint( $params['category'] ?? 0 );
 
@@ -730,15 +736,25 @@ class Qwoo_Platform_Dashboard {
         if ( $search !== '' ) {
             $args['s'] = $search;
         }
-        // The hidden products behind paid appointments aren't the owner's products (Appointments → Services).
-        if ( class_exists( 'Qwoo_Appointments' ) && Qwoo_Appointments::product_ids() ) {
-            $args['post__not_in'] = Qwoo_Appointments::product_ids();
+        // The hidden products behind paid appointments aren't the owner's products (Appointments → Services). Services
+        // shown in the shop ("Also show it as a product") are listed, marked as bookings (2026-12-12).
+        $appt_hidden = class_exists( 'Qwoo_Appointments' ) ? Qwoo_Appointments::hidden_product_ids() : [];
+        if ( $appt_hidden ) {
+            $args['post__not_in'] = $appt_hidden;
+        }
+        // What kind of product (the list's type filter): gift cards, courses, bookings, subscriptions.
+        $kind = $kind_f !== '' ? substr( $kind_f, 5 ) : '';
+        if ( $kind !== '' ) {
+            $ids = self::product_kind_ids( $kind );
+            $args['post__in'] = array_merge( [ 0 ], array_values( array_diff( $ids, $appt_hidden ) ) );
         }
         if ( $filter === 'outofstock' ) {
             $args['meta_query'] = [ [ 'key' => '_stock_status', 'value' => 'outofstock' ] ];
         }
         if ( $filter === 'onsale' ) {
-            $args['post__in'] = array_merge( [ 0 ], wc_get_product_ids_on_sale() );
+            // With a product type too: only that type's products on sale.
+            $sale             = wc_get_product_ids_on_sale();
+            $args['post__in'] = array_merge( [ 0 ], isset( $args['post__in'] ) ? array_values( array_intersect( $args['post__in'], $sale ) ) : $sale );
         }
         if ( $category ) {
             $args['tax_query'] = [ [ 'taxonomy' => 'product_cat', 'field' => 'term_id', 'terms' => $category, 'include_children' => true ] ];
@@ -3556,7 +3572,36 @@ class Qwoo_Platform_Dashboard {
             'sold'         => (int) $p->get_total_sales(),
             // A sample product (the AI's prompt setup): shown, never sold.
             'sample'       => Qwoo_Sample_Products::is_sample( $p ),
+            // What it is beyond a plain product (badges in the list): giftcard, course, booking (+ service id), subscription.
+            'kinds'        => self::product_kinds( $p ),
+            'service_id'   => (int) $p->get_meta( '_qwoo_appt_service' ),
         ];
+    }
+
+    /** A product's kinds for the list's badges. Other features add theirs through the qwoo_product_kinds filter. */
+    private static function product_kinds( WC_Product $p ): array {
+        $kinds = [];
+        if ( class_exists( 'Qwoo_Gift_Cards' ) && Qwoo_Gift_Cards::is_gift( $p ) ) $kinds[] = 'giftcard';
+        if ( class_exists( 'Qwoo_Courses' ) && array_filter( (array) get_post_meta( $p->get_id(), Qwoo_Courses::PRODUCT ) ) ) $kinds[] = 'course';
+        if ( $p->get_meta( '_qwoo_appt_service' ) || $p->get_meta( '_qwoo_appt_package' ) ) $kinds[] = 'booking';
+        return array_values( array_unique( (array) apply_filters( 'qwoo_product_kinds', $kinds, $p ) ) );
+    }
+
+    /** Product ids of one kind (the list's type filter). Other features answer theirs through qwoo_product_kind_ids. */
+    private static function product_kind_ids( string $kind ): array {
+        global $wpdb;
+        $meta = [
+            'giftcard' => [ class_exists( 'Qwoo_Gift_Cards' ) ? Qwoo_Gift_Cards::META : '' ],
+            'course'   => [ class_exists( 'Qwoo_Courses' ) ? Qwoo_Courses::PRODUCT : '' ],
+            'booking'  => [ '_qwoo_appt_service', '_qwoo_appt_package' ],
+        ];
+        $ids = [];
+        foreach ( array_filter( $meta[ $kind ] ?? [] ) as $key ) {
+            $ids = array_merge( $ids, array_map( 'intval', $wpdb->get_col( $wpdb->prepare(
+                "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value <> '' AND meta_value <> '0'", $key
+            ) ) ) );
+        }
+        return array_values( array_unique( array_map( 'intval', (array) apply_filters( 'qwoo_product_kind_ids', $ids, $kind ) ) ) );
     }
 
     /**
