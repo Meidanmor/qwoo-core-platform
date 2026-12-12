@@ -2362,6 +2362,15 @@ abstract class Shop_Builder_Constants {
                             'ts:lines'      => [ 'type' => 'text_style', 'label' => 'Lines' ],
                             'ts:total'      => [ 'type' => 'text_style', 'label' => 'Total', 'default_font' => 'headings' ],
                             'ts:note'       => [ 'type' => 'text_style', 'label' => 'Note' ],
+                            // The same cashback line as Cart Totals (the cart drawer's summary, store 78).
+                            'cashback'      => [ 'type' => 'toggle', 'label' => 'Show What This Order Gives Back', 'tab' => 'content', 'group' => 'Cashback', 'default' => false,
+                                    'help' => 'Marketing → Cashback on: "You\'ll get ₪X back as credit", worked out from the products in the cart. Shoppers who aren\'t signed in get a sign-in link. Off = the note from Marketing → Cashback.' ],
+                            'cashback_text' => [ 'type' => 'text', 'label' => 'Cashback Text', 'tab' => 'content', 'group' => 'Cashback', 'default' => '', 'show_if' => [ 'cashback' => true ],
+                                    'help' => 'Empty = the built-in text. {amount} = the credit.' ],
+                            'ts:cashback'   => [ 'type' => 'text_style', 'label' => 'Cashback Text', 'parts' => [ 'font', 'size', 'weight', 'color' ], 'show_if' => [ 'cashback' => true ] ],
+                            'cashback_link' => [ 'type' => 'url', 'label' => 'Sign-in Link', 'tab' => 'content', 'group' => 'Cashback', 'default' => '', 'placeholder' => '/my-account',
+                                    'help' => 'Where "Sign in or create an account" goes for shoppers who aren\'t signed in. Empty = My account. A popup link (#popup:…) opens that popup.',
+                                    'show_if' => [ 'cashback' => true ] ],
                     ] + self::CART_CARD_FIELD,
             ],
 
