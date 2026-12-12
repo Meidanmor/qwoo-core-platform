@@ -358,6 +358,8 @@ class Qwoo_Courses {
         if ( ! self::on() ) return;
         $order = wc_get_order( $order_id );
         if ( ! $order ) return;
+        // A subscription's renewal order opens nothing itself: the subscription keeps the first order's access on (Qwoo_Subscriptions).
+        if ( apply_filters( 'qwoo_courses_skip_order', false, $order ) ) return;
         $give = [];
         foreach ( $order->get_items() as $item ) {
             $p = $item instanceof WC_Order_Item_Product ? $item->get_product() : null;
@@ -386,6 +388,16 @@ class Qwoo_Courses {
     public static function order_undone( $order_id ) {
         global $wpdb;
         $wpdb->update( self::access_table(), [ 'status' => 'off' ], [ 'order_id' => absint( $order_id ), 'source' => 'order' ] );
+    }
+
+    /**
+     * Subscriptions: the access a first order gave for a product turns off (paused, cancelled after the paid time,
+     * ended) and on again (paid). $product_id is the parent product, like product_access().
+     */
+    public static function order_access( int $order_id, int $product_id, bool $on ): void {
+        global $wpdb;
+        if ( ! $order_id ) return;
+        $wpdb->update( self::access_table(), [ 'status' => $on ? 'active' : 'off' ], [ 'order_id' => $order_id, 'product_id' => $product_id, 'source' => 'order' ] );
     }
 
     /** The order's customer: its account, an account with its email, or a new account. [ user id, new? ] */

@@ -413,6 +413,9 @@ trait Qwoo_Platform_Package {
         if ( is_array( $q['giftcard_rules'] ?? null ) && class_exists( 'Qwoo_Gift_Cards' ) ) {
             update_option( Qwoo_Gift_Cards::RULES, Qwoo_Gift_Cards::clean_rules( $q['giftcard_rules'] ), false );
         }
+        if ( is_array( $q['subscriptions'] ?? null ) && class_exists( 'Qwoo_Subscriptions' ) ) {
+            update_option( Qwoo_Subscriptions::OPTION, Qwoo_Subscriptions::clean_settings( $q['subscriptions'] ), false );
+        }
         if ( is_array( $q['cashback'] ?? null ) && class_exists( 'Qwoo_Cashback' ) ) {
             update_option( Qwoo_Cashback::OPTION, Qwoo_Cashback::clean( $q['cashback'] ), false );
         }

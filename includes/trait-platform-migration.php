@@ -1251,6 +1251,8 @@ trait Qwoo_Platform_Migration {
             $faq ? update_post_meta( $id, Qwoo_Product_Extras::FAQ_META, $faq ) : delete_post_meta( $id, Qwoo_Product_Extras::FAQ_META );
             // Questions for the shopper (ids kept: the category ones it turned off point at them).
             if ( class_exists( 'Qwoo_Product_Fields' ) ) Qwoo_Product_Fields::import_product( $id, $p['custom_fields'] ?? null );
+            // How it's sold (Qwoo_Subscriptions): a plan, or one payment.
+            if ( class_exists( 'Qwoo_Subscriptions' ) && array_key_exists( 'subscription', $p ) ) Qwoo_Subscriptions::import_meta( $id, $p['subscription'] );
             // Its 3D model (Qwoo_Model_3d): the .glb and poster come in as media first.
             if ( class_exists( 'Qwoo_Model_3d' ) ) {
                 $m3d   = is_array( $p['model_3d'] ?? null ) ? $p['model_3d'] : [];
@@ -1371,6 +1373,7 @@ trait Qwoo_Platform_Migration {
             $variation->set_image_id( ! empty( $v['image'] ) ? self::mig_image( $v['image'] ) : 0 );
             $id = $variation->save();
             update_post_meta( $id, Qwoo_Migration::META, self::mig_ref( $v['id'] ) );
+            if ( self::mig_is_package() && class_exists( 'Qwoo_Subscriptions' ) && array_key_exists( 'subscription', $v ) ) Qwoo_Subscriptions::import_meta( (int) $id, $v['subscription'] );
             $keep[] = $id;
         }
         // Combinations the old store no longer has go.

@@ -474,6 +474,8 @@ class Qwoo_Store_Package {
         if ( class_exists( 'Qwoo_Gift_Cards' ) ) $qwoo['giftcard_rules'] = Qwoo_Gift_Cards::rules();
         // Cashback settings (never the customers' balances).
         if ( class_exists( 'Qwoo_Cashback' ) ) $qwoo['cashback'] = Qwoo_Cashback::settings();
+        // Settings → Subscriptions (never the shoppers' subscriptions or saved cards).
+        if ( class_exists( 'Qwoo_Subscriptions' ) ) $qwoo['subscriptions'] = Qwoo_Subscriptions::settings();
         // Settings → Cookie banner: look, texts and rules only (never tracking codes).
         if ( class_exists( 'Qwoo_Custom_Code' ) ) $qwoo['cookie_banner'] = Qwoo_Custom_Code::package_banner();
         if ( class_exists( 'Qwoo_Inbox' ) ) {
@@ -606,6 +608,8 @@ class Qwoo_Store_Package {
                 'custom_fields' => class_exists( 'Qwoo_Product_Fields' ) ? Qwoo_Product_Fields::export_product( $id ) : null,
                 // Its 3D model (Qwoo_Model_3d): the .glb and its poster ride along as media.
                 'model_3d' => class_exists( 'Qwoo_Model_3d' ) ? Qwoo_Model_3d::export_product( $id, static fn( $m ) => self::image( $m ) ) : null,
+                // How it's sold: a subscription plan (Qwoo_Subscriptions), or null for one payment.
+                'subscription' => class_exists( 'Qwoo_Subscriptions' ) ? Qwoo_Subscriptions::export_meta( $id ) : null,
                 'media_order' => $order ? array_values( array_filter( array_map( [ __CLASS__, 'image' ], $order ) ) ) : [],
             ] + self::stock_fields( $p );
             if ( class_exists( 'Qwoo_Gift_Cards' ) && Qwoo_Gift_Cards::is_gift( $p ) ) {
@@ -621,6 +625,7 @@ class Qwoo_Store_Package {
                     $item['variations'][] = [
                         'id' => (int) $vid, 'status' => $v->get_status( 'edit' ), 'attributes' => (array) $v->get_attributes( 'edit' ),
                         'description' => $v->get_description( 'edit' ), 'menu_order' => $v->get_menu_order( 'edit' ), 'image' => self::image( $v->get_image_id( 'edit' ) ),
+                        'subscription' => class_exists( 'Qwoo_Subscriptions' ) ? Qwoo_Subscriptions::export_meta( (int) $vid ) : null,
                     ] + self::stock_fields( $v );
                 }
             }

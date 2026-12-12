@@ -62,6 +62,10 @@ class Qwoo_Platform_Dashboard {
         'growth'          => 'action_growth',
         // Openly Courses (Qwoo_Courses::dashboard): list, get, save, delete, students, enroll, access.
         'courses'         => 'action_courses',
+        // Subscriptions (Qwoo_Subscriptions::dashboard): list, get, charge, send_link, pause, resume, cancel, set_date, settings, settings_save.
+        'subscriptions'      => 'action_subscriptions',
+        // The platform's workers clock: run what's due, answer the next due time.
+        'subscriptions_tick' => 'action_subscriptions_tick',
         'legal_reviewed'  => 'action_legal_reviewed',
         'time_checked'    => 'action_time_checked',
         'products_list'   => 'action_products_list',
@@ -994,6 +998,8 @@ class Qwoo_Platform_Dashboard {
         Qwoo_Model_3d::save( $product, $f );
         // The courses it opens (only when sent; Qwoo_Courses).
         Qwoo_Courses::save_product( wc_get_product( $product->get_id() ), $f );
+        // How it's sold: one payment or a subscription, per variation for products with options (only when sent).
+        Qwoo_Subscriptions::save_product( wc_get_product( $product->get_id() ), $f );
         // A sample product (the AI's prompt setup): only when sent.
         if ( array_key_exists( 'sample', $f ) ) {
             Qwoo_Sample_Products::set( $product->get_id(), filter_var( $f['sample'], FILTER_VALIDATE_BOOLEAN ) );
@@ -2583,6 +2589,15 @@ class Qwoo_Platform_Dashboard {
         return is_wp_error( $r ) ? self::bad( $r->get_error_message() ) : $r;
     }
 
+    private static function action_subscriptions( array $params ) {
+        $r = Qwoo_Subscriptions::dashboard( $params );
+        return is_wp_error( $r ) ? self::bad( $r->get_error_message() ) : $r;
+    }
+
+    private static function action_subscriptions_tick( array $params ) {
+        return Qwoo_Subscriptions::tick( max( 5, min( 40, (int) ( $params['budget'] ?? 25 ) ) ) );
+    }
+
     /** Whether the platform's plan lets this store use a premium addon. */
     public static function has_feature( $feature ) {
         $plan = get_option( 'qwoo_plan', [] );
@@ -3676,7 +3691,7 @@ class Qwoo_Platform_Dashboard {
             array_splice( $images, min( $video['position'], count( $images ) ), 0, [ [ 'id' => $video['id'], 'url' => $video['src'], 'kind' => 'video' ] ] );
         }
         $description = (string) $p->get_description();
-        return self::product_summary( $p ) + self::product_options( $p ) + [ 'details' => self::product_details( $p ) ] + self::sale_dates_of( $p ) + Qwoo_Product_Extras::for_editor( $p ) + Qwoo_Product_Fields::for_editor( $p ) + Qwoo_Model_3d::for_editor( $p ) + Qwoo_Courses::for_editor( $p ) + [
+        return self::product_summary( $p ) + self::product_options( $p ) + [ 'details' => self::product_details( $p ) ] + self::sale_dates_of( $p ) + Qwoo_Product_Extras::for_editor( $p ) + Qwoo_Product_Fields::for_editor( $p ) + Qwoo_Model_3d::for_editor( $p ) + Qwoo_Courses::for_editor( $p ) + Qwoo_Subscriptions::for_editor( $p ) + [
             'editable'     => $p->is_type( self::EDITABLE_TYPES ),
             // A gift card's settings, rules and cards sold; null for other products.
             'giftcard'     => Qwoo_Gift_Cards::for_editor( $p ),

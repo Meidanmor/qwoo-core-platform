@@ -69,6 +69,7 @@ class Qwoo_Push_Engine {
         Qwoo_Automations::install_tables();
         Qwoo_Personalization::install_table();
         Qwoo_Gift_Cards::install_tables();
+        if ( class_exists( 'Qwoo_Subscriptions' ) ) Qwoo_Subscriptions::install_tables();
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         $charset = $wpdb->get_charset_collate();
         $log = self::log_table();

@@ -127,6 +127,8 @@ require_once QWOO_PATH . 'includes/class-product-fields.php';
 require_once QWOO_PATH . 'includes/class-model-3d.php';
 // Openly Courses (2026-12-11): courses sold as products, lessons, access, progress.
 require_once QWOO_PATH . 'includes/class-courses.php';
+// Subscriptions for any product (2026-12-12): plans per product / variation, renewals as orders, pay links.
+require_once QWOO_PATH . 'includes/class-subscriptions.php';
 require_once QWOO_PATH . 'includes/class-zero-price.php';
 require_once QWOO_PATH . 'includes/class-sample-products.php';
 require_once QWOO_PATH . 'includes/class-shop-mode.php';

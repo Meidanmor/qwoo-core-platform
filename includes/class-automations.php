@@ -28,7 +28,7 @@ class Qwoo_Automations {
     const OPTION    = 'qwoo_flows';
     const MAX_FLOWS = 20;
     const MAX_STEPS = 12;
-    const TRIGGERS  = [ 'subscribed', 'order_placed', 'order_status', 'cart_left', 'no_order', 'product_view', 'cart_changed', 'wishlist_changed', 'audience_joined', 'event_done', 'booking_made', 'booking_status', 'booking_before', 'booking_after', 'order_shipped', 'course_joined', 'course_finished', 'course_idle', 'credit_added' ];
+    const TRIGGERS  = [ 'subscribed', 'order_placed', 'order_status', 'cart_left', 'no_order', 'product_view', 'cart_changed', 'wishlist_changed', 'audience_joined', 'event_done', 'booking_made', 'booking_status', 'booking_before', 'booking_after', 'order_shipped', 'course_joined', 'course_finished', 'course_idle', 'credit_added', 'subscription_started', 'subscription_renewed', 'subscription_failed', 'subscription_cancelled' ];
     // Appointments: what a booking_status automation can start on.
     const BOOKING_STATUSES = [ 'requested', 'confirmed', 'cancelled', 'declined', 'done', 'noshow', 'customer_confirmed', 'not_confirmed' ];
     const SCAN_KEY  = 'qwoo_flows_scanned';
@@ -46,6 +46,7 @@ class Qwoo_Automations {
         add_action( 'qwoo_course_completed', [ __CLASS__, 'on_course_finished' ], 20, 2 );
         // Cashback (Qwoo_Cashback): credit reached a customer's account (earned or added by the owner).
         add_action( 'qwoo_credit_added', [ __CLASS__, 'on_credit_added' ], 20, 5 );
+        add_action( 'qwoo_subscription_event', [ __CLASS__, 'on_subscription_event' ], 20, 2 );
         add_action( 'qwoo_push_tick', [ __CLASS__, 'run_due' ] );
         add_filter( 'qwoo_push_next_due', [ __CLASS__, 'next_due' ] );
     }
@@ -234,6 +235,10 @@ class Qwoo_Automations {
             $svc = absint( $in['trigger']['service_id'] ?? 0 );
             if ( $svc && class_exists( 'Qwoo_Appointments' ) && Qwoo_Appointments::service( $svc ) ) $trigger['service_id'] = $svc;
         }
+        if ( strpos( $type, 'subscription_' ) === 0 ) {
+            $sp = absint( $in['trigger']['product_id'] ?? 0 );
+            if ( $sp && wc_get_product( $sp ) ) $trigger['product_id'] = $sp;
+        }
         if ( strpos( $type, 'course_' ) === 0 ) {
             if ( $type === 'course_idle' ) $trigger['days'] = min( 365, max( 3, (int) ( $in['trigger']['days'] ?? 14 ) ) );
             $course = absint( $in['trigger']['course_id'] ?? 0 );
@@ -354,6 +359,7 @@ class Qwoo_Automations {
                 if ( $type === 'booking_status' && ( $flow['trigger']['status'] ?? '' ) !== ( $match['status'] ?? '' ) ) continue;
                 if ( in_array( $type, [ 'booking_before', 'booking_after' ], true ) && (int) ( $flow['trigger']['hours'] ?? 0 ) !== (int) ( $match['hours'] ?? 0 ) ) continue;
             }
+            if ( strpos( $type, 'subscription_' ) === 0 && ! empty( $flow['trigger']['product_id'] ) && (int) $flow['trigger']['product_id'] !== (int) ( $match['product_id'] ?? 0 ) ) continue;
             if ( strpos( $type, 'course_' ) === 0 ) {
                 if ( ! empty( $flow['trigger']['course_id'] ) && (int) $flow['trigger']['course_id'] !== (int) ( $match['course_id'] ?? 0 ) ) continue;
                 if ( $type === 'course_idle' && (int) ( $flow['trigger']['days'] ?? 0 ) !== (int) ( $match['days'] ?? 0 ) ) continue;
@@ -436,6 +442,15 @@ class Qwoo_Automations {
     public static function on_course_joined( $user_id, $course_id ): void {
         $u = get_user_by( 'id', (int) $user_id );
         if ( $u ) self::start( 'course_joined', 'crs:' . (int) $course_id . ':' . (int) $user_id . ':in', (string) $u->user_email, 0, [ 'course_id' => (int) $course_id ] );
+    }
+
+    /** Subscriptions (Qwoo_Subscriptions): started, renewed, a payment that didn't go through, cancelled. */
+    public static function on_subscription_event( $what, $sub ): void {
+        $map = [ 'started' => 'subscription_started', 'renewed' => 'subscription_renewed', 'failed' => 'subscription_failed', 'cancelled' => 'subscription_cancelled' ];
+        if ( ! isset( $map[ $what ] ) || ! is_array( $sub ) || ! is_email( (string) $sub['email'] ) ) return;
+        // Once per subscription and its payment (renewed / failed: per renewal order and retry).
+        $key = 'subs:' . (int) $sub['id'] . ':' . $what . ':' . ( in_array( $what, [ 'renewed', 'failed' ], true ) ? (int) $sub['last_order'] . ':' . (int) $sub['retry'] : '0' );
+        self::start( $map[ $what ], $key, (string) $sub['email'], (int) $sub['last_order'], [ 'product_id' => (int) $sub['product_id'] ] );
     }
 
     public static function on_credit_added( $user_id, $amount, $type, $order_id, $entry_id ): void {
