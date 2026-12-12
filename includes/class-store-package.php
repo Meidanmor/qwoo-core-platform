@@ -50,7 +50,7 @@ class Qwoo_Store_Package {
     const PAGE          = 50;
     const KEEP          = 6 * HOUR_IN_SECONDS;
     const SECONDS       = 20;
-    const PARTS         = [ 'builder', 'products', 'blog', 'coupons', 'settings', 'appointments', 'marketing' ];
+    const PARTS         = [ 'builder', 'products', 'blog', 'coupons', 'settings', 'appointments', 'marketing', 'courses' ];
 
     /** WooCommerce settings that come along (the move's list without the shop's own address). */
     const SETTINGS = [
@@ -76,6 +76,7 @@ class Qwoo_Store_Package {
         'blog'     => [ 'post_categories', 'posts' ],
         'appointments' => [ 'appointments' ],
         'marketing'    => [ 'marketing' ],
+        'courses'      => [ 'courses' ],
         'builder'  => [ 'builder' ],
     ];
 
@@ -91,6 +92,7 @@ class Qwoo_Store_Package {
         'builder'         => 'Store builder',
         'appointments'    => 'Appointments',
         'marketing'       => 'Emails and marketing',
+        'courses'         => 'Courses',
         'media'           => 'Photos and videos',
         'zip'             => 'Making the file',
     ];
@@ -684,6 +686,33 @@ class Qwoo_Store_Package {
     }
 
     /**
+     * Openly Courses: every course (drafts too) with its lessons, quizzes, picture, video files and lesson files,
+     * and which products give access to which course. Never who bought them or their progress.
+     */
+    private static function ex_courses() {
+        $out = [ 'courses' => [], 'products' => [] ];
+        if ( class_exists( 'Qwoo_Courses' ) ) {
+            foreach ( Qwoo_Courses::for_package() as $c ) {
+                $d = $c['data'];
+                $d['image'] = $d['image'] ? self::image( $d['image'] ) : null;
+                foreach ( $d['modules'] as &$m ) {
+                    foreach ( $m['lessons'] as &$l ) {
+                        $l['files'] = array_values( array_filter( array_map( [ __CLASS__, 'image' ], $l['files'] ) ) );
+                        if ( $l['video']['source'] === 'media' && $l['video']['value'] ) $l['video']['value'] = self::image( $l['video']['value'] );
+                    }
+                    unset( $l );
+                }
+                unset( $m );
+                $out['courses'][] = [ 'id' => $c['id'], 'title' => $c['title'], 'slug' => $c['slug'], 'status' => $c['status'], 'data' => $d ];
+            }
+            $out['products'] = Qwoo_Courses::product_links();
+        }
+        self::put( 'courses.json', $out );
+        self::$ex['counts']['courses'] = count( $out['courses'] );
+        return true;
+    }
+
+    /**
      * An email design for the file: photos of this store become references to the
      * file's media (data._media / _cover), so the importing store gets its own copies.
      */
@@ -799,7 +828,7 @@ class Qwoo_Store_Package {
             $path = (string) get_attached_file( $id );
             $size = $path !== '' && is_file( $path ) ? (int) filesize( $path ) : 0;
             $ext  = strtolower( pathinfo( $path, PATHINFO_EXTENSION ) );
-            if ( $size > 0 && $size <= self::MAX_MEDIA && preg_match( '/^(jpe?g|png|webp|gif|svg|mp4|webm|glb)$/', $ext ) ) {
+            if ( $size > 0 && $size <= self::MAX_MEDIA && preg_match( '/^(jpe?g|png|webp|gif|svg|mp4|webm|glb|pdf|zip|docx?|xlsx?|pptx?|od[tsp]|csv|txt)$/', $ext ) ) {
                 $file = 'media/' . $id . '.' . $ext;
                 wp_mkdir_p( self::staging() . '/media' );
                 if ( ! copy( $path, self::staging() . '/' . $file ) ) {
@@ -1005,7 +1034,7 @@ class Qwoo_Store_Package {
             for ( $i = 0; $i < $zip->numFiles; $i++ ) {
                 $stat = $zip->statIndex( $i );
                 $name = (string) ( $stat['name'] ?? '' );
-                if ( ! preg_match( '#^(manifest|builder|settings|attributes|media|appointments|marketing)\.json$|^data/[a-z_]{3,20}/\d{4}\.json$|^media/\d{1,12}\.(jpe?g|png|webp|gif|svg|mp4|webm|glb)$#', $name ) ) {
+                if ( ! preg_match( '#^(manifest|builder|settings|attributes|media|appointments|marketing|courses)\.json$|^data/[a-z_]{3,20}/\d{4}\.json$|^media/\d{1,12}\.(jpe?g|png|webp|gif|svg|mp4|webm|glb|pdf|zip|docx?|xlsx?|pptx?|od[tsp]|csv|txt)$#', $name ) ) {
                     throw new RuntimeException( 'This isn\'t a Openly store file (it has other files in it).' );
                 }
                 $total += (int) $stat['size'];
@@ -1073,7 +1102,7 @@ class Qwoo_Store_Package {
      */
     public static function fetch( $type, $after = 0, $limit = 0 ) {
         try {
-            if ( in_array( $type, [ 'settings', 'attributes', 'builder', 'appointments', 'marketing' ], true ) ) {
+            if ( in_array( $type, [ 'settings', 'attributes', 'builder', 'appointments', 'marketing', 'courses' ], true ) ) {
                 return self::json( $type . '.json' ) ?? new WP_Error( 'qwoo_package_part', 'The file has no ' . $type . '.', [ 'status' => 400 ] );
             }
             $index = (array) ( self::json( 'manifest.json', 5242880 )['index'][ $type ] ?? [] );
@@ -1108,7 +1137,7 @@ class Qwoo_Store_Package {
         try {
             if ( $map === null ) $map = self::json( 'media.json' ) ?? [];
             $meta = $map[ (int) $old_id ] ?? $map[ (string) (int) $old_id ] ?? null;
-            if ( ! is_array( $meta ) || ! preg_match( '#^media/\d{1,12}\.(jpe?g|png|webp|gif|svg|mp4|webm|glb)$#', (string) ( $meta['file'] ?? '' ) ) ) {
+            if ( ! is_array( $meta ) || ! preg_match( '#^media/\d{1,12}\.(jpe?g|png|webp|gif|svg|mp4|webm|glb|pdf|zip|docx?|xlsx?|pptx?|od[tsp]|csv|txt)$#', (string) ( $meta['file'] ?? '' ) ) ) {
                 return null;
             }
             $stat = self::zip()->statName( $meta['file'] );

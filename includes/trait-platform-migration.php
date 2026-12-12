@@ -44,6 +44,7 @@ trait Qwoo_Platform_Migration {
         // Only when the source is a store file (trait-platform-package.php).
         'appointments'    => [ 'Appointments', 'appointments' ],
         'marketing'       => [ 'Emails and marketing', 'marketing' ],
+        'courses'         => [ 'Courses', 'courses' ],
         'builder'         => [ 'Store builder', 'builder' ],
     ];
 
@@ -105,7 +106,7 @@ trait Qwoo_Platform_Migration {
                 }
                 continue;
             }
-            if ( ! in_array( $part, [ 'builder', 'appointments', 'marketing' ], true ) && ( $part === 'always' || in_array( $part, $what, true ) ) ) {
+            if ( ! in_array( $part, [ 'builder', 'appointments', 'marketing', 'courses' ], true ) && ( $part === 'always' || in_array( $part, $what, true ) ) ) {
                 $out[] = $key;
             }
         }
@@ -120,6 +121,7 @@ trait Qwoo_Platform_Migration {
             case 'builder':
             case 'appointments':
             case 'marketing':
+            case 'courses':
                 return 1;
             case 'remove':
                 return count( (array) ( $s['remove_ids'] ?? [] ) );

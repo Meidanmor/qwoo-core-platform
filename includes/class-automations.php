@@ -28,7 +28,7 @@ class Qwoo_Automations {
     const OPTION    = 'qwoo_flows';
     const MAX_FLOWS = 20;
     const MAX_STEPS = 12;
-    const TRIGGERS  = [ 'subscribed', 'order_placed', 'order_status', 'cart_left', 'no_order', 'product_view', 'cart_changed', 'wishlist_changed', 'audience_joined', 'event_done', 'booking_made', 'booking_status', 'booking_before', 'booking_after', 'order_shipped' ];
+    const TRIGGERS  = [ 'subscribed', 'order_placed', 'order_status', 'cart_left', 'no_order', 'product_view', 'cart_changed', 'wishlist_changed', 'audience_joined', 'event_done', 'booking_made', 'booking_status', 'booking_before', 'booking_after', 'order_shipped', 'course_joined', 'course_finished', 'course_idle' ];
     // Appointments: what a booking_status automation can start on.
     const BOOKING_STATUSES = [ 'requested', 'confirmed', 'cancelled', 'declined', 'done', 'noshow', 'customer_confirmed', 'not_confirmed' ];
     const SCAN_KEY  = 'qwoo_flows_scanned';
@@ -41,6 +41,9 @@ class Qwoo_Automations {
         add_action( 'qwoo_audience_joined', [ __CLASS__, 'on_audience_joined' ], 10, 3 );
         add_action( 'qwoo_booking_status', [ __CLASS__, 'on_booking' ], 20, 2 );
         add_action( 'qwoo_order_shipped', [ __CLASS__, 'on_order_shipped' ], 20, 2 );
+        // Openly Courses (Qwoo_Courses).
+        add_action( 'qwoo_course_joined', [ __CLASS__, 'on_course_joined' ], 20, 2 );
+        add_action( 'qwoo_course_completed', [ __CLASS__, 'on_course_finished' ], 20, 2 );
         add_action( 'qwoo_push_tick', [ __CLASS__, 'run_due' ] );
         add_filter( 'qwoo_push_next_due', [ __CLASS__, 'next_due' ] );
     }
@@ -192,7 +195,9 @@ class Qwoo_Automations {
         foreach ( WC()->shipping() ? WC()->shipping()->get_shipping_methods() : [] as $method ) {
             $methods[] = [ 'id' => (string) $method->id, 'name' => html_entity_decode( wp_strip_all_tags( (string) $method->get_method_title() ), ENT_QUOTES ) ];
         }
-        return [ 'countries' => WC()->countries->get_countries(), 'shipping_methods' => $methods, 'events' => class_exists( 'Qwoo_Events' ) ? (object) Qwoo_Events::names() : (object) [] ];
+        return [ 'countries' => WC()->countries->get_countries(), 'shipping_methods' => $methods, 'events' => class_exists( 'Qwoo_Events' ) ? (object) Qwoo_Events::names() : (object) [],
+            // Openly Courses: the courses a course automation can be limited to (only while the store has courses).
+            'courses' => class_exists( 'Qwoo_Courses' ) && Qwoo_Courses::on() ? Qwoo_Courses::names() : [] ];
     }
 
     public static function save( array $in ) {
@@ -226,6 +231,11 @@ class Qwoo_Automations {
             if ( in_array( $type, [ 'booking_before', 'booking_after' ], true ) ) $trigger['hours'] = min( 720, max( 1, (int) ( $in['trigger']['hours'] ?? 24 ) ) );
             $svc = absint( $in['trigger']['service_id'] ?? 0 );
             if ( $svc && class_exists( 'Qwoo_Appointments' ) && Qwoo_Appointments::service( $svc ) ) $trigger['service_id'] = $svc;
+        }
+        if ( strpos( $type, 'course_' ) === 0 ) {
+            if ( $type === 'course_idle' ) $trigger['days'] = min( 365, max( 3, (int) ( $in['trigger']['days'] ?? 14 ) ) );
+            $course = absint( $in['trigger']['course_id'] ?? 0 );
+            if ( $course && get_post_type( $course ) === 'qwoo_course' ) $trigger['course_id'] = $course;
         }
         $audience_id = sanitize_key( (string) ( $in['audience_id'] ?? '' ) );
         if ( $audience_id && ! Qwoo_Personalization::exists( $audience_id ) ) return new WP_Error( 'audience', 'Choose an audience that still exists.' );
@@ -342,6 +352,10 @@ class Qwoo_Automations {
                 if ( $type === 'booking_status' && ( $flow['trigger']['status'] ?? '' ) !== ( $match['status'] ?? '' ) ) continue;
                 if ( in_array( $type, [ 'booking_before', 'booking_after' ], true ) && (int) ( $flow['trigger']['hours'] ?? 0 ) !== (int) ( $match['hours'] ?? 0 ) ) continue;
             }
+            if ( strpos( $type, 'course_' ) === 0 ) {
+                if ( ! empty( $flow['trigger']['course_id'] ) && (int) $flow['trigger']['course_id'] !== (int) ( $match['course_id'] ?? 0 ) ) continue;
+                if ( $type === 'course_idle' && (int) ( $flow['trigger']['days'] ?? 0 ) !== (int) ( $match['days'] ?? 0 ) ) continue;
+            }
             if ( $type === 'product_view' ) {
                 if ( (int) ( $match['seconds'] ?? 0 ) < (int) ( $flow['trigger']['seconds'] ?? 30 ) ) continue;
                 if ( ! empty( $flow['trigger']['category_id'] ) && ! in_array( (int) $flow['trigger']['category_id'], array_map( 'absint', (array) ( $match['category_ids'] ?? [] ) ), true ) ) continue;
@@ -416,6 +430,41 @@ class Qwoo_Automations {
         self::start( 'booking_status', 'bk:' . (int) $b['id'] . ':st:' . $status, (string) $b['email'], (int) $b['order_id'], $match );
     }
 
+    /** Openly Courses: someone got a course for the first time / finished all its lessons. */
+    public static function on_course_joined( $user_id, $course_id ): void {
+        $u = get_user_by( 'id', (int) $user_id );
+        if ( $u ) self::start( 'course_joined', 'crs:' . (int) $course_id . ':' . (int) $user_id . ':in', (string) $u->user_email, 0, [ 'course_id' => (int) $course_id ] );
+    }
+
+    public static function on_course_finished( $user_id, $course_id ): void {
+        $u = get_user_by( 'id', (int) $user_id );
+        if ( $u ) self::start( 'course_finished', 'crs:' . (int) $course_id . ':' . (int) $user_id . ':done', (string) $u->user_email, 0, [ 'course_id' => (int) $course_id ] );
+    }
+
+    /** Students who haven't opened their unfinished course for exactly X days (their last lesson, else the day they joined). */
+    private static function scan_courses( array $flow ): void {
+        global $wpdb;
+        $days = (int) ( $flow['trigger']['days'] ?? 14 );
+        $a    = $wpdb->prefix . 'qwoo_course_access';
+        $pr   = $wpdb->prefix . 'qwoo_course_progress';
+        if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $a ) ) !== $a ) return;
+        $day  = gmdate( 'Y-m-d', time() - $days * DAY_IN_SECONDS );
+        $only = ! empty( $flow['trigger']['course_id'] ) ? $wpdb->prepare( ' AND a.course_id = %d', (int) $flow['trigger']['course_id'] ) : '';
+        $rows = (array) $wpdb->get_results( $wpdb->prepare(
+            "SELECT a.user_id, a.course_id, MIN(a.started) AS started, MAX(p.updated) AS seen
+             FROM $a a LEFT JOIN $pr p ON p.user_id = a.user_id AND p.course_id = a.course_id
+             WHERE a.status = 'active' AND a.completed IS NULL AND (a.expires IS NULL OR a.expires > %s)$only
+             GROUP BY a.user_id, a.course_id LIMIT 3000",
+            gmdate( 'Y-m-d H:i:s' )
+        ), ARRAY_A );
+        // The last time they opened a lesson (else the day they joined) is exactly X days ago.
+        $rows = array_filter( $rows, static fn( $r ) => substr( max( (string) $r['started'], (string) ( $r['seen'] ?? '' ) ), 0, 10 ) === $day );
+        foreach ( $rows as $r ) {
+            $u = get_user_by( 'id', (int) $r['user_id'] );
+            if ( $u ) self::start( 'course_idle', 'crs:' . (int) $r['course_id'] . ':' . (int) $r['user_id'] . ':idle:' . $day, (string) $u->user_email, 0, [ 'course_id' => (int) $r['course_id'], 'days' => $days ] );
+        }
+    }
+
     /** X hours before a booking starts, X hours after it ends (the scan; the key makes it once per booking). */
     private static function scan_bookings( array $flow ): void {
         global $wpdb;
@@ -443,6 +492,10 @@ class Qwoo_Automations {
             if ( empty( $flow['on'] ) ) continue;
             if ( in_array( $flow['trigger']['type'], [ 'booking_before', 'booking_after' ], true ) ) {
                 self::scan_bookings( $flow );
+                continue;
+            }
+            if ( $flow['trigger']['type'] === 'course_idle' ) {
+                self::scan_courses( $flow );
                 continue;
             }
             if ( $flow['trigger']['type'] === 'cart_left' ) {

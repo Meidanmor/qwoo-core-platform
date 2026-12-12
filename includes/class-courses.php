@@ -17,7 +17,8 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  *                                     video: { source: youtube | vimeo | media | url, value }, body, files: [ media ids ],
  *                                     free, drip_days, minutes } ] } ] }
  *   table       qwoo_course_access    who may learn what (from an order or added by the owner)
- *   table       qwoo_course_progress  lessons done and where the video stopped
+ *   table       qwoo_course_progress  lessons done and where the video stopped (+ quiz score and tries)
+ *   table       qwoo_course_qa        students' questions under a lesson, and the owner's answers
  *
  * Only while the platform's plan gives the store "courses" (Qwoo_Platform_Dashboard::has_feature):
  * the platform turns it on for its testers first (wp-admin → Settings → Openly Courses: off / test / live).
@@ -31,13 +32,16 @@ class Qwoo_Courses {
     const PRODUCT     = '_qwoo_course';       // one row per course id
     const DAYS        = '_qwoo_course_days';
     const DB_OPTION   = 'qwoo_courses_db';
-    const DB_VERSION  = '1';
+    const DB_VERSION  = '2';
     const NS          = 'qwoo/v1';
     const MAX_MODULES = 60;
     const MAX_LESSONS = 500;
     const MAX_BODY    = 60000;
     const MAX_FILES   = 10;
     const SOURCES     = [ 'youtube', 'vimeo', 'media', 'url' ];
+    const MAX_QUESTIONS = 50;
+    const MAX_OPTIONS   = 8;
+    const QA_PER_HOUR   = 10;
 
     public static function init() {
         add_action( 'init', [ __CLASS__, 'register' ] );
@@ -48,6 +52,11 @@ class Qwoo_Courses {
         add_action( 'woocommerce_order_status_refunded', [ __CLASS__, 'order_undone' ], 20 );
         add_action( 'woocommerce_order_status_cancelled', [ __CLASS__, 'order_undone' ], 20 );
         add_filter( 'woocommerce_checkout_registration_required', [ __CLASS__, 'account_needed' ] );
+    }
+
+    private static function qa_table(): string {
+        global $wpdb;
+        return $wpdb->prefix . 'qwoo_course_qa';
     }
 
     public static function on(): bool {
@@ -113,9 +122,25 @@ class Qwoo_Courses {
         lesson_id VARCHAR(24) NOT NULL,
         done DATETIME NULL,
         pos INT UNSIGNED NOT NULL DEFAULT 0,
+        score TINYINT UNSIGNED NULL,
+        tries SMALLINT UNSIGNED NOT NULL DEFAULT 0,
         updated DATETIME NOT NULL,
         PRIMARY KEY  (user_id,course_id,lesson_id),
         KEY course (course_id)
+        ) $charset;" );
+        dbDelta( 'CREATE TABLE ' . self::qa_table() . " (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        course_id BIGINT UNSIGNED NOT NULL,
+        lesson_id VARCHAR(24) NOT NULL DEFAULT '',
+        user_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        parent_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        body TEXT NOT NULL,
+        status VARCHAR(10) NOT NULL DEFAULT 'open',
+        created DATETIME NOT NULL,
+        PRIMARY KEY  (id),
+        KEY course_lesson (course_id,lesson_id),
+        KEY status (status),
+        KEY parent (parent_id)
         ) $charset;" );
         update_option( self::DB_OPTION, self::DB_VERSION, false );
     }
@@ -165,7 +190,7 @@ class Qwoo_Courses {
                 $lessons[] = [
                     'id'        => $lid,
                     'title'     => self::text( $l['title'] ?? '', 150 ),
-                    'kind'      => ( $l['kind'] ?? '' ) === 'text' ? 'text' : 'video',
+                    'kind'      => in_array( $l['kind'] ?? '', [ 'text', 'quiz' ], true ) ? $l['kind'] : 'video',
                     'video'     => [ 'source' => $source, 'value' => $value ],
                     'body'      => mb_substr( wp_kses_post( (string) ( $l['body'] ?? '' ) ), 0, self::MAX_BODY ),
                     'files'     => array_slice( $files, 0, self::MAX_FILES ),
@@ -173,6 +198,7 @@ class Qwoo_Courses {
                     'drip_days' => min( 3650, absint( $l['drip_days'] ?? 0 ) ),
                     'minutes'   => min( 1000, absint( $l['minutes'] ?? 0 ) ),
                 ];
+                if ( ( $l['kind'] ?? '' ) === 'quiz' ) $lessons[ count( $lessons ) - 1 ]['quiz'] = self::clean_quiz( is_array( $l['quiz'] ?? null ) ? $l['quiz'] : [] );
             }
             $modules[] = [
                 'id'        => $mid,
@@ -186,7 +212,39 @@ class Qwoo_Courses {
             'summary' => mb_substr( sanitize_textarea_field( (string) ( $in['summary'] ?? '' ) ), 0, 1000 ),
             'image'   => $image && wp_attachment_is_image( $image ) ? $image : 0,
             'order'   => ( $in['order'] ?? '' ) === 'in_order' ? 'in_order' : 'free',
+            // Questions under the lessons: on unless the owner turned them off.
+            'qa'      => ! array_key_exists( 'qa', $in ) || ! empty( $in['qa'] ),
             'modules' => $modules,
+        ];
+    }
+
+    /** A quiz: { pass (%), retries (0 = no limit), questions: [ { id, q, type one|many, options: [ { id, text, right } ], explain } ] }. */
+    private static function clean_quiz( array $in ): array {
+        $qs = [];
+        foreach ( array_slice( (array) ( $in['questions'] ?? [] ), 0, self::MAX_QUESTIONS ) as $q ) {
+            if ( ! is_array( $q ) ) continue;
+            $opts = [];
+            $seen = [];
+            foreach ( array_slice( (array) ( $q['options'] ?? [] ), 0, self::MAX_OPTIONS ) as $o ) {
+                if ( ! is_array( $o ) ) continue;
+                $oid = self::id_ok( $o['id'] ?? '' );
+                if ( $oid === '' || isset( $seen[ $oid ] ) ) $oid = self::new_id( 'o' );
+                $seen[ $oid ] = true;
+                $opts[] = [ 'id' => $oid, 'text' => self::text( $o['text'] ?? '', 300 ), 'right' => ! empty( $o['right'] ) ];
+            }
+            $qid = self::id_ok( $q['id'] ?? '' );
+            $qs[] = [
+                'id'      => $qid !== '' ? $qid : self::new_id( 'q' ),
+                'q'       => self::text( $q['q'] ?? '', 500 ),
+                'type'    => ( $q['type'] ?? '' ) === 'many' ? 'many' : 'one',
+                'options' => $opts,
+                'explain' => mb_substr( sanitize_textarea_field( (string) ( $q['explain'] ?? '' ) ), 0, 1000 ),
+            ];
+        }
+        return [
+            'pass'      => min( 100, absint( $in['pass'] ?? 70 ) ),
+            'retries'   => min( 99, absint( $in['retries'] ?? 0 ) ),
+            'questions' => $qs,
         ];
     }
 
@@ -261,7 +319,8 @@ class Qwoo_Courses {
     /** Gives access (idempotent per order + product). Returns the row id. */
     private static function grant( int $user_id, int $course_id, string $source, int $order_id = 0, int $product_id = 0, int $days = 0 ): int {
         global $wpdb;
-        $t = self::access_table();
+        $t   = self::access_table();
+        $had = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $t WHERE user_id = %d AND course_id = %d LIMIT 1", $user_id, $course_id ) );
         if ( $order_id ) {
             $have = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $t WHERE user_id = %d AND course_id = %d AND order_id = %d AND product_id = %d", $user_id, $course_id, $order_id, $product_id ) );
             if ( $have ) {
@@ -279,7 +338,10 @@ class Qwoo_Courses {
             'expires'    => $days > 0 ? gmdate( 'Y-m-d H:i:s', time() + $days * DAY_IN_SECONDS ) : null,
             'status'     => 'active',
         ] );
-        return (int) $wpdb->insert_id;
+        $id = (int) $wpdb->insert_id;
+        // The first time this person gets the course (Automations: "Joins a course").
+        if ( ! $had ) do_action( 'qwoo_course_joined', $user_id, $course_id );
+        return $id;
     }
 
     /** The courses a product opens: [ course ids ] and days (0 = for good). A variation uses its parent's. */
@@ -402,7 +464,7 @@ class Qwoo_Courses {
         if ( ! $user_id ) return [];
         global $wpdb;
         $t    = self::progress_table();
-        $rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT lesson_id, done, pos, updated FROM $t WHERE user_id = %d AND course_id = %d", $user_id, $course_id ), ARRAY_A );
+        $rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT lesson_id, done, pos, score, tries, updated FROM $t WHERE user_id = %d AND course_id = %d", $user_id, $course_id ), ARRAY_A );
         $out  = [];
         foreach ( $rows as $r ) $out[ $r['lesson_id'] ] = $r;
         return $out;
@@ -507,6 +569,11 @@ class Qwoo_Courses {
         register_rest_route( self::NS, '/courses/outline', [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_outline' ], 'permission_callback' => '__return_true' ] );
         register_rest_route( self::NS, '/courses/lesson', [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_lesson' ], 'permission_callback' => '__return_true' ] );
         register_rest_route( self::NS, '/courses/progress', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'rest_progress' ], 'permission_callback' => 'qwoo_require_login' ] );
+        register_rest_route( self::NS, '/courses/quiz', [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'rest_quiz' ], 'permission_callback' => '__return_true' ] );
+        register_rest_route( self::NS, '/courses/qa', [
+            [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_qa' ], 'permission_callback' => 'qwoo_require_login' ],
+            [ 'methods' => 'POST', 'callback' => [ __CLASS__, 'rest_ask' ], 'permission_callback' => 'qwoo_require_login' ],
+        ] );
         register_rest_route( self::NS, '/my-courses', [ 'methods' => 'GET', 'callback' => [ __CLASS__, 'rest_mine' ], 'permission_callback' => 'qwoo_require_login' ] );
     }
 
@@ -576,8 +643,24 @@ class Qwoo_Courses {
             $path    = (string) get_attached_file( $fid );
             $files[] = [ 'name' => get_the_title( $fid ) ?: basename( $url ), 'url' => $url, 'size' => $path !== '' && is_file( $path ) ? (int) filesize( $path ) : 0 ];
         }
+        $quiz = null;
+        if ( $l['kind'] === 'quiz' && ! empty( $l['quiz'] ) ) {
+            $tries = (int) ( $progress[ $lid ]['tries'] ?? 0 );
+            $quiz  = [
+                'pass'      => (int) $l['quiz']['pass'],
+                'retries'   => (int) $l['quiz']['retries'],
+                'tries'     => $tries,
+                'best'      => isset( $progress[ $lid ]['score'] ) ? (int) $progress[ $lid ]['score'] : null,
+                'questions' => array_map( static fn( $q ) => [
+                    'id' => $q['id'], 'q' => $q['q'], 'type' => $q['type'],
+                    'options' => array_map( static fn( $o ) => [ 'id' => $o['id'], 'text' => $o['text'] ], $q['options'] ),
+                ], $l['quiz']['questions'] ),
+            ];
+        }
         return self::no_store_cache( $base + [
             'locked' => '',
+            'quiz'   => $quiz,
+            'qa'     => (bool) $data['qa'] && $access !== null,
             'video'  => $l['kind'] === 'video' ? self::video( $l['video'] ) : null,
             'body'   => $l['body'],
             'files'  => $files,
@@ -598,22 +681,158 @@ class Qwoo_Courses {
         if ( ! isset( $states[ $lid ] ) || ! $states[ $lid ]['open'] || ! $access ) {
             return new WP_Error( 'forbidden', 'This lesson isn\'t open to you.', [ 'status' => 403 ] );
         }
+        foreach ( self::lessons_of( $data ) as $one ) {
+            if ( $one['id'] === $lid && $one['kind'] === 'quiz' && $r->has_param( 'done' ) ) {
+                return new WP_Error( 'quiz', self::l( 'Pass the quiz to finish this lesson.', 'צריך לעבור את הבוחן כדי לסיים את השיעור.' ), [ 'status' => 400 ] );
+            }
+        }
         global $wpdb;
         $t    = self::progress_table();
         $have = $progress[ $lid ] ?? null;
         $done = $r->has_param( 'done' ) ? ( filter_var( $r->get_param( 'done' ), FILTER_VALIDATE_BOOLEAN ) ? ( $have['done'] ?? null ?: self::now() ) : null ) : ( $have['done'] ?? null );
         $pos  = $r->has_param( 'pos' ) ? min( 86400, absint( $r->get_param( 'pos' ) ) ) : (int) ( $have['pos'] ?? 0 );
-        $wpdb->replace( $t, [ 'user_id' => $uid, 'course_id' => $c->ID, 'lesson_id' => $lid, 'done' => $done, 'pos' => $pos, 'updated' => self::now() ] );
-        // All lessons done: the course is finished (once).
-        if ( $done ) {
-            $count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $t WHERE user_id = %d AND course_id = %d AND done IS NOT NULL", $uid, $c->ID ) );
-            if ( $count >= count( $states ) ) {
-                $at = self::access_table();
-                $n  = $wpdb->query( $wpdb->prepare( "UPDATE $at SET completed = %s WHERE user_id = %d AND course_id = %d AND completed IS NULL AND status = 'active'", self::now(), $uid, $c->ID ) );
-                if ( $n ) do_action( 'qwoo_course_completed', $uid, $c->ID );
-            }
-        }
+        $wpdb->replace( $t, [ 'user_id' => $uid, 'course_id' => $c->ID, 'lesson_id' => $lid, 'done' => $done, 'pos' => $pos, 'score' => $have['score'] ?? null, 'tries' => (int) ( $have['tries'] ?? 0 ), 'updated' => self::now() ] );
+        if ( $done ) self::maybe_finished( $uid, $c->ID, count( $states ) );
         return self::no_store_cache( self::outline( $c, $uid ) );
+    }
+
+    /** All lessons done: the course is finished (once). */
+    private static function maybe_finished( int $uid, int $course_id, int $total ) {
+        global $wpdb;
+        $t     = self::progress_table();
+        $count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $t WHERE user_id = %d AND course_id = %d AND done IS NOT NULL", $uid, $course_id ) );
+        if ( $count < $total ) return;
+        $at = self::access_table();
+        $n  = $wpdb->query( $wpdb->prepare( "UPDATE $at SET completed = %s WHERE user_id = %d AND course_id = %d AND completed IS NULL AND status = 'active'", self::now(), $uid, $course_id ) );
+        if ( $n ) do_action( 'qwoo_course_completed', $uid, $course_id );
+    }
+
+    /**
+     * POST courses/quiz { course, lesson, answers: { question id: [ option ids ] } }: the score, each question right or
+     * not (with the owner's explanation), and the right answers once passed or out of tries. Passing marks the lesson
+     * done. A free preview quiz is scored for anyone, but saved only for students.
+     */
+    public static function rest_quiz( WP_REST_Request $r ) {
+        $uid = get_current_user_id();
+        $c   = self::course( absint( $r->get_param( 'course' ) ) );
+        if ( ! $c || $c->post_status !== 'publish' ) return new WP_Error( 'not_found', 'Unknown course.', [ 'status' => 404 ] );
+        $lid      = self::id_ok( $r->get_param( 'lesson' ) );
+        $data     = self::data( $c->ID );
+        $access   = self::access( $uid, $c->ID );
+        $progress = self::progress_rows( $uid, $c->ID );
+        $states   = self::lesson_states( $data, $access, $progress );
+        $lesson   = null;
+        foreach ( self::lessons_of( $data ) as $one ) if ( $one['id'] === $lid ) $lesson = $one;
+        if ( ! $lesson || $lesson['kind'] !== 'quiz' || empty( $lesson['quiz']['questions'] ) || empty( $states[ $lid ]['open'] ) ) {
+            return new WP_Error( 'forbidden', 'This quiz isn\'t open to you.', [ 'status' => 403 ] );
+        }
+        $quiz  = $lesson['quiz'];
+        $have  = $progress[ $lid ] ?? null;
+        $tries = (int) ( $have['tries'] ?? 0 );
+        $done  = ! empty( $have['done'] );
+        if ( $access && ! $done && $quiz['retries'] > 0 && $tries >= $quiz['retries'] ) {
+            return new WP_Error( 'no_tries', self::l( 'No tries left for this quiz.', 'לא נשארו ניסיונות לבוחן הזה.' ), [ 'status' => 400 ] );
+        }
+        $answers = (array) $r->get_param( 'answers' );
+        $right   = 0;
+        $results = [];
+        foreach ( $quiz['questions'] as $q ) {
+            $want = array_values( array_map( static fn( $o ) => $o['id'], array_filter( $q['options'], static fn( $o ) => $o['right'] ) ) );
+            $got  = array_values( array_unique( array_map( 'strval', (array) ( $answers[ $q['id'] ] ?? [] ) ) ) );
+            sort( $want );
+            sort( $got );
+            $ok = $want && $want === $got;
+            if ( $ok ) $right++;
+            $results[] = [ 'id' => $q['id'], 'right' => $ok, 'explain' => $q['explain'], 'answer' => $want ];
+        }
+        $score  = (int) round( 100 * $right / max( 1, count( $quiz['questions'] ) ) );
+        $passed = $score >= $quiz['pass'];
+        if ( $access ) {
+            global $wpdb;
+            $tries++;
+            $wpdb->replace( self::progress_table(), [
+                'user_id' => $uid, 'course_id' => $c->ID, 'lesson_id' => $lid,
+                'done'    => $done ? $have['done'] : ( $passed ? self::now() : null ),
+                'pos'     => (int) ( $have['pos'] ?? 0 ),
+                'score'   => max( $score, (int) ( $have['score'] ?? 0 ) ),
+                'tries'   => min( 65535, $tries ),
+                'updated' => self::now(),
+            ] );
+            if ( $passed && ! $done ) self::maybe_finished( $uid, $c->ID, count( $states ) );
+        }
+        $left = $quiz['retries'] > 0 ? max( 0, $quiz['retries'] - $tries ) : null;
+        // The right answers only once they can't be used to pass by copying them.
+        $reveal = $passed || $done || $left === 0;
+        if ( ! $reveal ) foreach ( $results as &$one ) unset( $one['answer'] );
+        unset( $one );
+        return self::no_store_cache( [
+            'score' => $score, 'pass' => (int) $quiz['pass'], 'passed' => $passed, 'tries' => $tries, 'left' => $left,
+            'results' => $results, 'outline' => self::outline( $c, $uid ),
+        ] );
+    }
+
+    /* ---------------- questions under the lessons ---------------- */
+
+    private static function qa_name( int $user_id ): string {
+        if ( ! $user_id ) return wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+        $u = get_user_by( 'id', $user_id );
+        if ( ! $u ) return '';
+        // First name and the last name's first letter: other students see it.
+        $last = (string) $u->last_name;
+        return trim( ( $u->first_name ?: $u->display_name ) . ( $last !== '' ? ' ' . mb_substr( $last, 0, 1 ) . '.' : '' ) );
+    }
+
+    private static function qa_rows( string $where, array $args, int $limit = 50, int $offset = 0 ): array {
+        global $wpdb;
+        $t    = self::qa_table();
+        $rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $t WHERE parent_id = 0 AND $where ORDER BY created DESC LIMIT %d OFFSET %d", ...array_merge( $args, [ $limit, $offset ] ) ), ARRAY_A );
+        if ( ! $rows ) return [];
+        $ids     = implode( ',', array_map( 'intval', array_column( $rows, 'id' ) ) );
+        $answers = (array) $wpdb->get_results( "SELECT * FROM $t WHERE parent_id IN ($ids) AND status <> 'hidden' ORDER BY created ASC", ARRAY_A );
+        $by      = [];
+        foreach ( $answers as $a ) $by[ (int) $a['parent_id'] ][] = [ 'id' => (int) $a['id'], 'name' => self::qa_name( (int) $a['user_id'] ), 'owner' => ! (int) $a['user_id'], 'body' => $a['body'], 'created' => $a['created'] ];
+        return array_map( static fn( $q ) => [
+            'id' => (int) $q['id'], 'course' => (int) $q['course_id'], 'lesson' => $q['lesson_id'], 'user' => (int) $q['user_id'], 'name' => self::qa_name( (int) $q['user_id'] ),
+            'body' => $q['body'], 'status' => $q['status'], 'created' => $q['created'], 'answers' => $by[ (int) $q['id'] ] ?? [],
+        ], $rows );
+    }
+
+    /** The lesson for a Q&A call, when the person may see its questions (students; Q&A on). */
+    private static function qa_lesson( WP_REST_Request $r ) {
+        $uid = get_current_user_id();
+        $c   = self::course( absint( $r->get_param( 'course' ) ) );
+        if ( ! $c || $c->post_status !== 'publish' ) return new WP_Error( 'not_found', 'Unknown course.', [ 'status' => 404 ] );
+        $data = self::data( $c->ID );
+        $lid  = self::id_ok( $r->get_param( 'lesson' ) );
+        $in   = false;
+        foreach ( self::lessons_of( $data ) as $one ) if ( $one['id'] === $lid ) $in = true;
+        if ( ! $in || ! $data['qa'] || ! self::access( $uid, $c->ID ) ) return new WP_Error( 'forbidden', 'Questions are for the course\'s students.', [ 'status' => 403 ] );
+        return [ $c, $lid, $uid ];
+    }
+
+    /** GET courses/qa?course=&lesson=: the lesson's questions and answers (hidden ones left out, except the asker's own). */
+    public static function rest_qa( WP_REST_Request $r ) {
+        $ok = self::qa_lesson( $r );
+        if ( is_wp_error( $ok ) ) return $ok;
+        [ $c, $lid, $uid ] = $ok;
+        return self::no_store_cache( [ 'items' => self::qa_rows( "course_id = %d AND lesson_id = %s AND (status <> 'hidden' OR user_id = %d)", [ $c->ID, $lid, $uid ] ) ] );
+    }
+
+    /** POST courses/qa { course, lesson, body }: a student asks. */
+    public static function rest_ask( WP_REST_Request $r ) {
+        $ok = self::qa_lesson( $r );
+        if ( is_wp_error( $ok ) ) return $ok;
+        [ $c, $lid, $uid ] = $ok;
+        $body = trim( mb_substr( sanitize_textarea_field( (string) $r->get_param( 'body' ) ), 0, 3000 ) );
+        if ( mb_strlen( $body ) < 3 ) return new WP_Error( 'body', self::l( 'Write your question.', 'צריך לכתוב את השאלה.' ), [ 'status' => 400 ] );
+        $key  = 'qwoo_crs_qa_' . $uid;
+        $sent = (int) get_transient( $key );
+        if ( $sent >= self::QA_PER_HOUR ) return new WP_Error( 'rate', self::l( 'Too many questions in a short time. Try again later.', 'יותר מדי שאלות בזמן קצר. אפשר לנסות שוב מאוחר יותר.' ), [ 'status' => 429 ] );
+        set_transient( $key, $sent + 1, HOUR_IN_SECONDS );
+        global $wpdb;
+        $wpdb->insert( self::qa_table(), [ 'course_id' => $c->ID, 'lesson_id' => $lid, 'user_id' => $uid, 'parent_id' => 0, 'body' => $body, 'status' => 'open', 'created' => self::now() ] );
+        do_action( 'qwoo_course_question', (int) $wpdb->insert_id, $c->ID, $uid );
+        return self::rest_qa( $r );
     }
 
     /** GET my-courses: the signed-in person's courses with progress. */
@@ -630,6 +849,37 @@ class Qwoo_Courses {
             $out[] = [ 'id' => $o['id'], 'slug' => $o['slug'], 'title' => $o['title'], 'image' => $o['image'], 'progress' => $o['progress'], 'expires' => $o['access']['expires'] ];
         }
         return self::no_store_cache( [ 'courses' => $out ] );
+    }
+
+    /** Every course with its saved structure (the store file, Qwoo_Store_Package). */
+    public static function for_package(): array {
+        $posts = get_posts( [ 'post_type' => self::TYPE, 'post_status' => [ 'publish', 'draft' ], 'numberposts' => -1, 'orderby' => 'ID', 'order' => 'ASC' ] );
+        return array_map( static fn( $c ) => [ 'id' => $c->ID, 'title' => $c->post_title, 'slug' => $c->post_name, 'status' => $c->post_status, 'data' => self::data( $c->ID ) ], $posts );
+    }
+
+    /** { product id: { courses, days } } for every product that gives access to a course. */
+    public static function product_links(): array {
+        global $wpdb;
+        $rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT m.post_id, m.meta_value FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = %s AND p.post_type = 'product' AND m.meta_value > 0", self::PRODUCT ), ARRAY_A );
+        $out  = [];
+        foreach ( $rows as $r ) {
+            $pid = (int) $r['post_id'];
+            $out[ $pid ]['courses'][] = (int) $r['meta_value'];
+            $out[ $pid ]['days']      = (int) get_post_meta( $pid, self::DAYS, true );
+        }
+        return $out;
+    }
+
+    /** A product gives access to these courses (the store file's import). */
+    public static function link_product( int $product_id, array $course_ids, int $days ) {
+        $p = wc_get_product( $product_id );
+        if ( $p ) self::save_product( $p, [ 'course_access' => [ 'courses' => $course_ids, 'days' => $days ] ] );
+    }
+
+    /** [ { id, title } ] of every course (drafts too): Automations' course picker. */
+    public static function names(): array {
+        $posts = get_posts( [ 'post_type' => self::TYPE, 'post_status' => [ 'publish', 'draft' ], 'numberposts' => 200, 'orderby' => 'title', 'order' => 'ASC' ] );
+        return array_map( static fn( $c ) => [ 'id' => $c->ID, 'title' => $c->post_title ], $posts );
     }
 
     /* ---------------- products (the product editor's card) ---------------- */
@@ -673,6 +923,9 @@ class Qwoo_Courses {
             case 'students': return self::d_students( $p );
             case 'enroll':   return self::d_enroll( $p );
             case 'access':   return self::d_access_set( absint( $p['id'] ?? 0 ), ! empty( $p['on'] ) );
+            case 'qa':       return self::d_qa( $p );
+            case 'answer':   return self::d_answer( absint( $p['id'] ?? 0 ), (string) ( $p['body'] ?? '' ) );
+            case 'qa_hide':  return self::d_qa_hide( absint( $p['id'] ?? 0 ), ! array_key_exists( 'hide', $p ) || ! empty( $p['hide'] ) );
         }
         return new WP_Error( 'op', 'Unknown operation.' );
     }
@@ -681,7 +934,9 @@ class Qwoo_Courses {
         global $wpdb;
         $t = self::access_table();
         $row = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(DISTINCT user_id) AS students, COUNT(DISTINCT IF(completed IS NOT NULL, user_id, NULL)) AS finished FROM $t WHERE course_id = %d AND status = 'active' AND (expires IS NULL OR expires > %s)", $course_id, self::now() ), ARRAY_A );
-        return [ 'students' => (int) ( $row['students'] ?? 0 ), 'finished' => (int) ( $row['finished'] ?? 0 ) ];
+        $qt   = self::qa_table();
+        $open = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $qt WHERE course_id = %d AND parent_id = 0 AND status = 'open'", $course_id ) );
+        return [ 'students' => (int) ( $row['students'] ?? 0 ), 'finished' => (int) ( $row['finished'] ?? 0 ), 'open_questions' => $open ];
     }
 
     private static function d_list(): array {
@@ -834,6 +1089,65 @@ class Qwoo_Courses {
         self::grant( (int) $user->ID, $c->ID, 'owner', 0, 0, min( 3650, absint( $p['days'] ?? 0 ) ) );
         if ( ! $had && ! empty( $p['email_them'] ) ) self::welcome( (int) $user->ID, [ $c->ID ], $new );
         return [ 'ok' => true, 'new_account' => $new ];
+    }
+
+    /** { course?, status: open | all, page? }: students' questions, newest first, with the answers. */
+    private static function d_qa( array $p ): array {
+        $course = absint( $p['course'] ?? 0 );
+        $page   = max( 1, absint( $p['page'] ?? 1 ) );
+        $where  = ( ( $p['status'] ?? 'open' ) === 'all' ? '1 = 1' : "status = 'open'" ) . ( $course ? ' AND course_id = %d' : ' AND 1 = %d' );
+        $rows   = self::qa_rows( $where, [ $course ?: 1 ], 31, ( $page - 1 ) * 30 );
+        $more   = count( $rows ) > 30;
+        $rows   = array_slice( $rows, 0, 30 );
+        $titles = [];
+        foreach ( $rows as &$q ) {
+            $cid = $q['course'];
+            if ( ! isset( $titles[ $cid ] ) ) {
+                $c = self::course( $cid );
+                $lessons = [];
+                if ( $c ) foreach ( self::lessons_of( self::data( $cid ) ) as $l ) $lessons[ $l['id'] ] = $l['title'];
+                $titles[ $cid ] = [ 'title' => $c ? $c->post_title : '', 'slug' => $c ? $c->post_name : '', 'lessons' => $lessons ];
+            }
+            $q['course_title'] = $titles[ $cid ]['title'];
+            $q['course_slug']  = $titles[ $cid ]['slug'];
+            $q['lesson_title'] = $titles[ $cid ]['lessons'][ $q['lesson'] ] ?? '';
+            $u = get_user_by( 'id', $q['user'] );
+            $q['email'] = $u ? $u->user_email : '';
+        }
+        unset( $q );
+        return [ 'items' => $rows, 'more' => $more, 'page' => $page, 'storefront' => self::storefront() ];
+    }
+
+    /** The owner answers: the answer shows under the question, the question counts as answered, the student gets an email. */
+    private static function d_answer( int $id, string $body ) {
+        global $wpdb;
+        $t = self::qa_table();
+        $q = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t WHERE id = %d AND parent_id = 0", $id ), ARRAY_A );
+        if ( ! $q ) return new WP_Error( 'not_found', 'This question was deleted.' );
+        $body = trim( mb_substr( sanitize_textarea_field( $body ), 0, 5000 ) );
+        if ( $body === '' ) return new WP_Error( 'body', self::l( 'Write your answer.', 'צריך לכתוב את התשובה.' ) );
+        $wpdb->insert( $t, [ 'course_id' => (int) $q['course_id'], 'lesson_id' => $q['lesson_id'], 'user_id' => 0, 'parent_id' => $id, 'body' => $body, 'status' => 'open', 'created' => self::now() ] );
+        if ( $q['status'] === 'open' ) $wpdb->update( $t, [ 'status' => 'answered' ], [ 'id' => $id ] );
+        $u = get_user_by( 'id', (int) $q['user_id'] );
+        $c = self::course( (int) $q['course_id'] );
+        if ( $u && $c ) {
+            $link = self::storefront() . '/learn/' . rawurlencode( $c->post_name ) . '/' . rawurlencode( $q['lesson_id'] );
+            $text = self::l( 'Hi', 'היי' ) . ( $u->first_name ? ' ' . $u->first_name : '' ) . ",\n\n"
+                . self::l( 'Your question got an answer:', 'יש תשובה לשאלה שלך:' ) . "\n\n\"" . $q['body'] . "\"\n\n" . $body . "\n\n"
+                . self::l( 'See it in the lesson: ', 'אפשר לראות אותה בשיעור: ' ) . $link . "\n\n" . wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+            wp_mail( $u->user_email, self::l( 'An answer to your question: ', 'תשובה לשאלה שלך: ' ) . $c->post_title, $text );
+        }
+        return [ 'ok' => true ];
+    }
+
+    private static function d_qa_hide( int $id, bool $hide ) {
+        global $wpdb;
+        $t = self::qa_table();
+        $q = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t WHERE id = %d", $id ), ARRAY_A );
+        if ( ! $q ) return [ 'ok' => true ];
+        $back = (int) $q['parent_id'] ? 'open' : ( (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $t WHERE parent_id = %d AND user_id = 0 AND status <> 'hidden'", $id ) ) ? 'answered' : 'open' );
+        $wpdb->update( $t, [ 'status' => $hide ? 'hidden' : $back ], [ 'id' => $id ] );
+        return [ 'ok' => true ];
     }
 
     private static function d_access_set( int $id, bool $on ) {

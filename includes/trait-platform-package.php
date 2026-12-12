@@ -34,6 +34,7 @@ trait Qwoo_Platform_Package {
         'posts'           => 'blog',
         'appointments'    => 'appointments',
         'marketing'       => 'marketing',
+        'courses'         => 'courses',
         'builder'         => 'builder',
     ];
 
@@ -255,7 +256,10 @@ trait Qwoo_Platform_Package {
             // A 3D model (.glb, Qwoo_Model_3d) goes in through the file upload, with its ending.
             $mime = (string) ( $meta['mime'] ?? '' );
             if ( $mime === 'model/gltf-binary' ) $params['name'] = ( $params['name'] !== '' ? $params['name'] : 'model' ) . '.glb';
-            $upload = $mime === 'model/gltf-binary' ? self::action_file_upload( $params ) : ( strpos( $mime, 'video/' ) === 0 ? self::action_video_upload( $params ) : self::action_image_upload( $params ) );
+            // A course's lesson file (PDF, Office, zip…): the file upload, with its own ending.
+            $doc = strpos( $mime, 'image/' ) !== 0 && strpos( $mime, 'video/' ) !== 0 && $mime !== 'model/gltf-binary';
+            if ( $doc ) $params['name'] = ( $params['name'] !== '' ? $params['name'] : 'file' ) . '.' . strtolower( pathinfo( (string) ( $meta['file'] ?? '' ), PATHINFO_EXTENSION ) );
+            $upload = ( $mime === 'model/gltf-binary' || $doc ) ? self::action_file_upload( $params ) : ( strpos( $mime, 'video/' ) === 0 ? self::action_video_upload( $params ) : self::action_image_upload( $params ) );
             if ( is_wp_error( $upload ) ) {
                 self::mig_problem( 'A photo or video wasn\'t copied (' . $upload->get_error_message() . '): ' . sanitize_file_name( (string) ( $meta['name'] ?? '' ) ) );
                 return self::$mig_cache[ $key ] = 0;
@@ -548,6 +552,49 @@ trait Qwoo_Platform_Package {
      * audiences, store emails and their look, saved blocks, email settings, the automations'
      * emails and draft emails, then the automations (they come in turned off).
      */
+    /**
+     * Openly Courses from the file: each course (brought in before = updated), its pictures and files, then which of
+     * this store's products give access. Needs Openly Courses on for this store.
+     */
+    private static function mig_phase_courses() {
+        $data = self::mig_fetch( 'courses' );
+        if ( is_wp_error( $data ) ) return $data;
+        if ( ! class_exists( 'Qwoo_Courses' ) || ! Qwoo_Courses::on() ) {
+            if ( ! empty( $data['courses'] ) ) self::mig_note( 'Openly Courses isn\'t on for this store, so the courses in the file weren\'t added.' );
+            return true;
+        }
+        $map = [];
+        foreach ( (array) ( $data['courses'] ?? [] ) as $c ) {
+            if ( ! is_array( $c ) || ! is_array( $c['data'] ?? null ) ) continue;
+            $old = (int) ( $c['id'] ?? 0 );
+            $d   = $c['data'];
+            $d['image'] = ! empty( $d['image'] ) ? self::mig_image( $d['image'] ) : 0;
+            foreach ( (array) ( $d['modules'] ?? [] ) as $mi => $m ) {
+                foreach ( (array) ( $m['lessons'] ?? [] ) as $li => $l ) {
+                    $d['modules'][ $mi ]['lessons'][ $li ]['files'] = array_values( array_filter( array_map( [ __CLASS__, 'mig_image' ], (array) ( $l['files'] ?? [] ) ) ) );
+                    if ( ( $l['video']['source'] ?? '' ) === 'media' ) $d['modules'][ $mi ]['lessons'][ $li ]['video']['value'] = ! empty( $l['video']['value'] ) ? self::mig_image( $l['video']['value'] ) : 0;
+                }
+            }
+            $id    = $old ? self::mig_post( 'qwoo_course', $old ) : 0;
+            $saved = Qwoo_Courses::dashboard( [ 'op' => 'save', 'params' => [ 'id' => $id, 'title' => (string) ( $c['title'] ?? '' ), 'slug' => (string) ( $c['slug'] ?? '' ), 'status' => (string) ( $c['status'] ?? 'draft' ) ] + $d ] );
+            if ( is_wp_error( $saved ) ) {
+                self::mig_count( 'courses', 'skipped' );
+                self::mig_problem( sprintf( 'Course “%s” wasn\'t added: %s', (string) ( $c['title'] ?? '' ), $saved->get_error_message() ) );
+                continue;
+            }
+            if ( $old ) update_post_meta( (int) $saved['id'], Qwoo_Migration::META, self::mig_ref( $old ) );
+            $map[ $old ] = (int) $saved['id'];
+            self::mig_count( 'courses', $id ? 'updated' : 'created' );
+        }
+        foreach ( (array) ( $data['products'] ?? [] ) as $old_product => $link ) {
+            $pid = self::mig_post( 'product', (int) $old_product );
+            if ( ! $pid ) continue;
+            $ids = array_values( array_filter( array_map( static fn( $o ) => (int) ( $map[ (int) $o ] ?? 0 ), (array) ( $link['courses'] ?? [] ) ) ) );
+            if ( $ids ) Qwoo_Courses::link_product( $pid, $ids, (int) ( $link['days'] ?? 0 ) );
+        }
+        return true;
+    }
+
     private static function mig_phase_marketing() {
         $data = self::mig_fetch( 'marketing' );
         if ( is_wp_error( $data ) ) {
