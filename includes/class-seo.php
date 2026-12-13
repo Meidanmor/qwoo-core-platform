@@ -323,7 +323,7 @@ class Qwoo_Seo {
                 'description' => trim( (string) ( $seo['description'] ?? '' ) ) ?: self::shorten( self::plain( $page['excerpt'] ?? '' ) ),
                 'canonical'   => self::url( '/' . $path ),
                 'robots'      => self::robots( empty( $seo['noindex'] ) ),
-                'og_image'    => self::image_url( absint( $seo['image_id'] ?? 0 ) ) ?: self::image_url( absint( self::settings()['image_id'] ) ),
+                'og_image'    => self::image_url( absint( $seo['image_id'] ?? 0 ) ) ?: self::image_url( absint( self::settings()['image_id'] ) ) ?: self::brand_image(),
                 'og_type'     => 'website',
                 'type'        => 'page',
                 'page_id'     => (string) ( $page['id'] ?? '' ),
@@ -399,7 +399,8 @@ class Qwoo_Seo {
             'description'         => $own && $s['home_description'] !== '' ? $s['home_description'] : $defaults['description'],
             'canonical'           => self::url( '/' ),
             'robots'              => self::robots( true ),
-            'og_image'            => self::image_url( absint( $s['image_id'] ) ),
+            'og_image'            => self::image_url( absint( $s['image_id'] ) ) ?: self::brand_image(),
+            'logo'                => self::brand_image( true ),
             'og_type'             => 'website',
             'type'                => 'home',
             'google_verification' => (string) $s['google_verification'],
@@ -416,7 +417,7 @@ class Qwoo_Seo {
             'description' => self::home_defaults()['description'],
             'canonical'   => self::url( '/products' ),
             'robots'      => self::robots( true ),
-            'og_image'    => self::image_url( absint( self::settings()['image_id'] ) ),
+            'og_image'    => self::image_url( absint( self::settings()['image_id'] ) ) ?: self::brand_image(),
             'og_type'     => 'website',
             'type'        => 'product_archive',
         ];
@@ -440,7 +441,7 @@ class Qwoo_Seo {
             'canonical'   => self::url( '/product/' . $post->post_name ),
             // Sample products (the AI's prompt setup) stay out of search engines.
             'robots'      => self::robots( ! self::is_noindex( $post->ID ) && get_post_meta( $post->ID, '_qp_sample', true ) !== 'yes' ),
-            'og_image'    => self::image_url( $image ) ?: self::image_url( absint( self::settings()['image_id'] ) ),
+            'og_image'    => self::image_url( $image ) ?: self::image_url( absint( self::settings()['image_id'] ) ) ?: self::brand_image(),
             'og_type'     => 'product',
             'type'        => 'product',
             'modified'    => mysql2date( 'c', $post->post_modified_gmt, false ),
@@ -461,7 +462,7 @@ class Qwoo_Seo {
             'canonical'   => self::url( '/product-category/' . $term->slug ),
             // An empty category is a thin page: keep it out of search until it has products.
             'robots'      => self::robots( ! self::is_noindex( (int) $term->term_id, 'term' ) && (int) $term->count > 0 ),
-            'og_image'    => self::image_url( $image ) ?: self::image_url( absint( self::settings()['image_id'] ) ),
+            'og_image'    => self::image_url( $image ) ?: self::image_url( absint( self::settings()['image_id'] ) ) ?: self::brand_image(),
             'og_type'     => 'website',
             'type'        => 'product_cat',
         ];
@@ -475,7 +476,7 @@ class Qwoo_Seo {
             'description' => self::home_defaults()['description'],
             'canonical'   => self::url( '/blog' ),
             'robots'      => self::robots( $has_posts ),
-            'og_image'    => self::image_url( absint( self::settings()['image_id'] ) ),
+            'og_image'    => self::image_url( absint( self::settings()['image_id'] ) ) ?: self::brand_image(),
             'og_type'     => 'website',
             'type'        => 'blog',
         ];
@@ -492,7 +493,7 @@ class Qwoo_Seo {
             'description' => self::shorten( $text !== '' ? $text : self::plain( $term->name ) . ' · ' . self::store_name() ),
             'canonical'   => self::url( '/blog/category/' . $term->slug ),
             'robots'      => self::robots( (int) $term->count > 0 ),
-            'og_image'    => self::image_url( absint( self::settings()['image_id'] ) ),
+            'og_image'    => self::image_url( absint( self::settings()['image_id'] ) ) ?: self::brand_image(),
             'og_type'     => 'website',
             'type'        => 'blog_category',
         ];
@@ -505,7 +506,7 @@ class Qwoo_Seo {
             'description' => self::home_defaults()['description'],
             'canonical'   => self::url( '/blog/authors' ),
             'robots'      => self::robots( true ),
-            'og_image'    => self::image_url( absint( self::settings()['image_id'] ) ),
+            'og_image'    => self::image_url( absint( self::settings()['image_id'] ) ) ?: self::brand_image(),
             'og_type'     => 'website',
             'type'        => 'blog_authors',
         ];
@@ -527,7 +528,7 @@ class Qwoo_Seo {
             'description' => ( $own['description'] ?? '' ) !== '' ? $own['description'] : self::shorten( $bio !== '' ? $bio : $name . ' · ' . self::store_name() ),
             'canonical'   => self::url( '/blog/author/' . $term->slug ),
             'robots'      => self::robots( $count > 0 && ! self::is_noindex( (int) $term->term_id, 'term' ) ),
-            'og_image'    => self::image_url( $image ) ?: self::image_url( absint( self::settings()['image_id'] ) ),
+            'og_image'    => self::image_url( $image ) ?: self::image_url( absint( self::settings()['image_id'] ) ) ?: self::brand_image(),
             'og_type'     => 'profile',
             'type'        => 'blog_author',
         ];
@@ -550,7 +551,7 @@ class Qwoo_Seo {
             'description' => $custom['description'] !== '' ? $custom['description'] : $defaults['description'],
             'canonical'   => self::url( '/blog/' . $post->post_name ),
             'robots'      => self::robots( ! self::is_noindex( $post->ID ) ),
-            'og_image'    => self::image_url( $image ) ?: self::image_url( absint( self::settings()['image_id'] ) ),
+            'og_image'    => self::image_url( $image ) ?: self::image_url( absint( self::settings()['image_id'] ) ) ?: self::brand_image(),
             'og_type'     => 'article',
             'type'        => 'post',
             'published'   => mysql2date( 'c', $post->post_date_gmt, false ),
@@ -747,6 +748,20 @@ class Qwoo_Seo {
         // too, and the two together match nothing.)
         $terms = $no_shop ? [] : get_terms( [ 'taxonomy' => 'product_cat', 'hide_empty' => true, 'number' => 2000 ] );
         foreach ( is_wp_error( $terms ) ? [] : $terms as $term ) {
+            // "hide_empty" also counts hidden products: a category that holds only
+            // hidden ones (a booking service, a gift card kept out of lists) shows
+            // shoppers an empty page, so it stays out of the sitemap.
+            $visible = get_posts( [
+                'post_type'      => 'product',
+                'post_status'    => 'publish',
+                'posts_per_page' => 1,
+                'fields'         => 'ids',
+                'post__not_in'   => $hidden,
+                'meta_query'     => [ 'relation' => 'AND', [ 'key' => self::NOINDEX_META, 'compare' => 'NOT EXISTS' ], [ 'key' => '_qp_sample', 'compare' => 'NOT EXISTS' ] ],
+                'no_found_rows'  => true,
+                'tax_query'      => [ [ 'taxonomy' => 'product_cat', 'field' => 'term_id', 'terms' => (int) $term->term_id ] ],
+            ] );
+            if ( ! $visible ) continue;
             if ( ! self::is_noindex( (int) $term->term_id, 'term' ) ) {
                 $urls[] = [ 'path' => '/product-category/' . $term->slug, 'lastmod' => '' ];
             }
@@ -839,6 +854,25 @@ class Qwoo_Seo {
         return $index && self::store_indexable()
             ? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
             : 'noindex, follow';
+    }
+
+    /**
+     * The store's own picture for search engines and shares: the Store builder
+     * logo, else the app icon (an SVG logo is skipped: Facebook, WhatsApp and
+     * Google don't show SVG). $logo: for schema.org "logo", where the logo comes first;
+     * for a share picture the app icon (square, large) comes first.
+     */
+    private static function brand_image( bool $logo = false ): string {
+        $branding = (array) ( get_option( 'shop_builder_options', [] )['branding'] ?? [] );
+        $ids      = [ absint( $branding['logo_id'] ?? 0 ), absint( $branding['app_icon_id'] ?? 0 ) ];
+        if ( ! $logo ) $ids = array_reverse( $ids );
+        foreach ( $ids as $id ) {
+            if ( $id && get_post_mime_type( $id ) !== 'image/svg+xml' ) {
+                $url = self::image_url( $id );
+                if ( $url !== '' ) return $url;
+            }
+        }
+        return '';
     }
 
     private static function image_url( int $id ): string {

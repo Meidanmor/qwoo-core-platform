@@ -392,7 +392,10 @@ trait SB_Pages {
             }
             if ( count( $text ) > 6 ) break;
         }
-        $plain = trim( preg_replace( '/\s+/u', ' ', html_entity_decode( wp_strip_all_tags( implode( ' ', $text ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
+        // A space after every paragraph, heading, list item and line break, so words
+        // from two lines don't run together ("2026This policy…").
+        $html  = preg_replace( '#<(br|/p|/li|/h[1-6]|/div|/blockquote)\b[^>]*>#i', '$0 ', implode( ' ', $text ) );
+        $plain = trim( preg_replace( '/\s+/u', ' ', html_entity_decode( wp_strip_all_tags( $html ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
         return mb_substr( $plain, 0, 400 );
     }
 
