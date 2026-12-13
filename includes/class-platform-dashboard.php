@@ -162,6 +162,7 @@ class Qwoo_Platform_Dashboard {
         'visibility_get'  => 'action_visibility_get',
         'visibility_save' => 'action_visibility_save',
         'suspension_set'  => 'action_suspension_set',
+        'search_set'      => 'action_search_set',
         'gallery_set'     => 'action_gallery_set',
         'code_get'        => 'action_code_get',
         'code_save'       => 'action_code_save',
@@ -2499,6 +2500,18 @@ class Qwoo_Platform_Dashboard {
     private static function action_suspension_set( array $params ) {
         Qwoo_Store_Suspension::set( ! empty( $params['suspended'] ) );
         return [ 'suspended' => Qwoo_Store_Suspension::suspended(), 'hidden' => Qwoo_Store_Visibility::hidden() ];
+    }
+
+    /**
+     * { blocked: bool }: only the platform's wp-admin Stores list sends it (Hide from Google / Show to Google, 2026-12-13).
+     * WordPress's "Discourage search engines" (Settings → Reading): the robots tag and the sitemap follow it
+     * (Qwoo_SEO::store_indexable), live on the next page load, no storefront build. No value: only reads it.
+     */
+    private static function action_search_set( array $params ) {
+        if ( array_key_exists( 'blocked', $params ) ) {
+            update_option( 'blog_public', empty( $params['blocked'] ) ? '1' : '0' );
+        }
+        return [ 'blocked' => (string) get_option( 'blog_public', '1' ) === '0' ];
     }
 
     /** { origin: 'https://…' | '' }: only the platform's wp-admin Templates list sends it (Qwoo_Gallery_Demo). */
