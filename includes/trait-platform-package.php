@@ -392,6 +392,12 @@ trait Qwoo_Platform_Package {
                 }
             }
         }
+        // The time zone, only when this store has none yet (a demo move; never over a zone the setup chose).
+        $tz = (string) ( $q['timezone'] ?? '' );
+        if ( $tz !== '' && in_array( $tz, timezone_identifiers_list(), true )
+            && in_array( (string) get_option( 'timezone_string' ), [ '', 'UTC' ], true ) && ! (float) get_option( 'gmt_offset' ) ) {
+            update_option( 'timezone_string', $tz );
+        }
         // Sell online and Shopper accounts (Settings → General / Sign-in).
         if ( is_array( $q['shop_mode'] ?? null ) && class_exists( 'Qwoo_Shop_Mode' ) ) {
             $mode = $q['shop_mode'];

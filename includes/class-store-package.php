@@ -467,6 +467,10 @@ class Qwoo_Store_Package {
             'language'  => Qwoo_Store_Language::get(),
             'languages' => Qwoo_Store_Language::extra_settings(),
         ];
+        // The store's time zone by name (booking times, gift card send times, "today" numbers). Imported only where
+        // the other store has none yet, so a template never moves a new store's own zone.
+        $tz = (string) get_option( 'timezone_string' );
+        if ( $tz !== '' && $tz !== 'UTC' ) $qwoo['timezone'] = $tz;
         if ( class_exists( 'Qwoo_Shop_Mode' ) ) $qwoo['shop_mode'] = Qwoo_Shop_Mode::settings();
         if ( class_exists( 'Qwoo_Zero_Price' ) ) $qwoo['zero_price'] = Qwoo_Zero_Price::settings();
         // Settings → Accessibility (the tool, the coordinator, the statement's own texts).
