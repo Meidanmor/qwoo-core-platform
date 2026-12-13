@@ -345,6 +345,8 @@ trait SB_Platform {
         // A new store with no icon or logo of its own: the first letter of its name on its main colour.
         $letter = ! $source && ! empty( $options['branding']['letter_icon'] ) ? self::letter_icon_input( $options ) : null;
         $key    = $source ? (string) $source : ( $letter ? 'letter:' . md5( $letter['letter'] . '|' . $letter['bg'] ) : 'none' );
+        // How the icons are drawn: a change here makes every store draw them again (maybe_remake_icons).
+        if ( $key !== 'none' ) $key .= '|' . self::$icons_drawn;
         if ( (string) get_option( 'qwoo_platform_icons_from', '' ) === $key ) {
             return '';
         }
@@ -363,6 +365,27 @@ trait SB_Platform {
         }
         update_option( 'qwoo_platform_icons_from', $key, false );
         return '';
+    }
+
+    /** Raise when the icon drawing changes. 2: the maskable / Apple icons use the icon's own edge colour, not white. */
+    public static $icons_drawn = 2;
+
+    /**
+     * Once per store after an update that changed the icon drawing: the live icons are drawn again (only the
+     * icon files are published, nothing else). Stores with no icons skip it.
+     */
+    public static function maybe_remake_icons() {
+        if ( (int) get_option( 'qwoo_icons_drawn', 1 ) >= self::$icons_drawn ) return;
+        // Marked first: a second request at the same moment doesn't start it again.
+        update_option( 'qwoo_icons_drawn', self::$icons_drawn, true );
+        $from = (string) get_option( 'qwoo_platform_icons_from', '' );
+        if ( $from === '' || $from === 'none' ) return;
+        try {
+            $warning = self::platform_sync_icons( (array) get_option( 'shop_builder_options', [] ) );
+            if ( $warning !== '' ) error_log( 'Qwoo app icons: ' . $warning );
+        } catch ( \Throwable $e ) {
+            error_log( 'Qwoo app icons: ' . $e->getMessage() );
+        }
     }
 
     /**

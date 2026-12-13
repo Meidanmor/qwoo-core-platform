@@ -104,10 +104,14 @@ class Qwoo_Icon_Generator {
 
     /**
      * Every icon file from one picture (it is destroyed after). $mask_bg: the maskable icon's background
-     * ([r, g, b]; white when not given).
+     * ([r, g, b]; else the picture's own edge colour, white when its edges are see-through).
      */
     private static function files_from_image( $src_im, $src_w, $src_h, $mask_bg = null ) {
         $files = [];
+        // Android shows the maskable icon in its own shape and Apple gives the touch icon round corners:
+        // padding in another colour shows as a frame (a dark icon in a white border, 2026-12-13).
+        $edge = self::edge_of( $src_im, $src_w, $src_h );
+        $fill = is_array( $mask_bg ) ? $mask_bg : ( $edge['color'] ?? [ 255, 255, 255 ] );
 
         foreach ( self::STANDARD_SIZES as $size ) {
             $im = self::square_crop_resize( $src_im, $src_w, $src_h, $size );
@@ -121,7 +125,10 @@ class Qwoo_Icon_Generator {
             imagedestroy( $im );
         }
 
-        $maskable = self::build_maskable( $src_im, $src_w, $src_h, self::MASKABLE_SIZE, $mask_bg );
+        // Solid to its edges: used whole (the launcher crops it to its shape anyway). Else padded in the edge colour.
+        $maskable = $edge['opaque'] && ! is_array( $mask_bg )
+            ? self::square_crop_resize( $src_im, $src_w, $src_h, self::MASKABLE_SIZE, $fill )
+            : self::build_maskable( $src_im, $src_w, $src_h, self::MASKABLE_SIZE, $fill );
         $files[] = [
             'filename' => 'icon-maskable-' . self::MASKABLE_SIZE . 'x' . self::MASKABLE_SIZE . '.png',
             'data'     => self::im_to_png_string( $maskable ),
@@ -131,7 +138,7 @@ class Qwoo_Icon_Generator {
         ];
         imagedestroy( $maskable );
 
-        $apple = self::square_crop_resize( $src_im, $src_w, $src_h, self::APPLE_TOUCH_SIZE, true );
+        $apple = self::square_crop_resize( $src_im, $src_w, $src_h, self::APPLE_TOUCH_SIZE, $fill );
         $files[] = [
             'filename' => 'apple-touch-icon.png',
             'data'     => self::im_to_png_string( $apple ),
@@ -177,16 +184,48 @@ class Qwoo_Icon_Generator {
         }
     }
 
-    private static function square_crop_resize( $src_im, $src_w, $src_h, $size, $flatten_white = false ) {
+    /**
+     * The colour around the picture's square crop: the average of its edge pixels, and whether they're all
+     * solid. ['color' => [r, g, b] or null (all see-through), 'opaque' => bool].
+     */
+    private static function edge_of( $src_im, $src_w, $src_h ) {
+        $crop = min( $src_w, $src_h );
+        $x0   = intval( ( $src_w - $crop ) / 2 );
+        $y0   = intval( ( $src_h - $crop ) / 2 );
+        $max  = $crop - 1;
+        $step = max( 1, intval( $crop / 64 ) );
+        $sum  = [ 0, 0, 0 ];
+        $n    = 0;
+        $opaque = true;
+        $true = imageistruecolor( $src_im );
+        for ( $i = 0; $i <= $max; $i += $step ) {
+            foreach ( [ [ $i, 0 ], [ $i, $max ], [ 0, $i ], [ $max, $i ] ] as $p ) {
+                $c = imagecolorat( $src_im, $x0 + $p[0], $y0 + $p[1] );
+                $c = $true ? [ ( $c >> 16 ) & 255, ( $c >> 8 ) & 255, $c & 255, ( $c >> 24 ) & 127 ] : array_values( imagecolorsforindex( $src_im, $c ) );
+                if ( $c[3] > 8 ) { $opaque = false; } // GD alpha: 0 solid … 127 see-through
+                if ( $c[3] > 100 ) continue;
+                $sum[0] += $c[0]; $sum[1] += $c[1]; $sum[2] += $c[2];
+                $n++;
+            }
+        }
+        return [
+            'color'  => $n ? [ intval( round( $sum[0] / $n ) ), intval( round( $sum[1] / $n ) ), intval( round( $sum[2] / $n ) ) ] : null,
+            'opaque' => $opaque && $n > 0,
+        ];
+    }
+
+    /** $flatten: false keeps see-through parts, true fills them white, [r, g, b] fills them with that colour. */
+    private static function square_crop_resize( $src_im, $src_w, $src_h, $size, $flatten = false ) {
         $crop_dim = min( $src_w, $src_h );
         $crop_x   = intval( ( $src_w - $crop_dim ) / 2 );
         $crop_y   = intval( ( $src_h - $crop_dim ) / 2 );
 
         $out = imagecreatetruecolor( $size, $size );
 
-        if ( $flatten_white ) {
-            $white = imagecolorallocate( $out, 255, 255, 255 );
-            imagefill( $out, 0, 0, $white );
+        if ( $flatten ) {
+            $rgb  = is_array( $flatten ) ? $flatten : [ 255, 255, 255 ];
+            $fill = imagecolorallocate( $out, $rgb[0], $rgb[1], $rgb[2] );
+            imagefill( $out, 0, 0, $fill );
         } else {
             imagesavealpha( $out, true );
             $transparent = imagecolorallocatealpha( $out, 0, 0, 0, 127 );

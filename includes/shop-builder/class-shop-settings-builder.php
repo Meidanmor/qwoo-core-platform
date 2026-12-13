@@ -114,6 +114,7 @@ class Shop_Settings_Builder extends Shop_Builder_Constants {
     public function __construct() {
         self::$instance = $this;
         add_filter( 'pre_update_option_shop_builder_options', [ __CLASS__, 'app_colors_follow' ], 10, 2 );
+        add_action( 'wp_loaded', [ __CLASS__, 'maybe_remake_icons' ], 99 );
         add_action( 'admin_menu',            [ $this, 'add_admin_menu' ] );
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ] );
         // Priority 5: must run BEFORE register_shop_settings() (default
