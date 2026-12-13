@@ -427,7 +427,15 @@ class Qwoo_Store_Emails {
 
     private static function subject( string $id, string $subject, $object, $email ): string {
         $mine = trim( (string) ( self::saved( $id )['subject'] ?? '' ) );
-        return $mine === '' ? $subject : strtr( $mine, self::tokens( $object instanceof WC_Order ? $object : null, is_object( $email ) ? $email : null, [] ) );
+        // No subject of the owner's: our ready-made one in the store's language, not WooCommerce's English one (owner,
+        // 2026-12-13: Hebrew stores' order emails had English subjects). A missing first name leaves no ", " behind.
+        if ( $mine === '' ) {
+            $mine = self::copy_for( $id )['title'];
+            if ( $mine === '{store_name}' ) return $subject;
+        }
+        $tokens = self::tokens( $object instanceof WC_Order ? $object : null, is_object( $email ) ? $email : null, [] );
+        if ( ( $tokens['{first_name}'] ?? '' ) === '' ) $mine = (string) preg_replace( '/[,،]?[ \x{00A0}]*\{first_name\}/u', '', $mine );
+        return trim( strtr( $mine, $tokens ) );
     }
 
     public static function headers( $headers, $id = '', $object = null ) {
@@ -685,7 +693,7 @@ class Qwoo_Store_Emails {
             $saved = self::saved( $id );
             if ( $mail ) {
                 $on      = $mail->is_enabled();
-                $subject = (string) $mail->get_default_subject();
+                $subject = self::copy_for( $id )['title'] !== '{store_name}' ? self::default_subject( $id ) : (string) $mail->get_default_subject();
                 $to      = $def['group'] === 'team' ? array_values( array_filter( array_map( 'trim', explode( ',', (string) ( $mail->recipient ?: get_option( 'admin_email' ) ) ) ) ) ) : [];
             } else {
                 $on      = in_array( $id, [ 'low_stock', 'no_stock' ], true ) ? get_option( 'woocommerce_notify_' . $id, 'yes' ) === 'yes' : self::is_on( $id );
@@ -697,6 +705,8 @@ class Qwoo_Store_Emails {
                 'name'      => $def['name'],
                 'when'      => $def['when'],
                 'group'     => $def['group'],
+                // Its topic: the dashboard's Store emails groups (Orders, Openly Bookings…); without it every email sat in Other.
+                'kind'      => (string) ( $def['kind'] ?? 'order' ),
                 'lock'      => ! empty( $def['lock'] ),
                 'on'        => $on,
                 'custom'    => is_array( $saved['design'] ?? null ),

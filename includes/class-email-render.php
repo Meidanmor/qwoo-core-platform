@@ -349,7 +349,7 @@ class Qwoo_Email_Render {
             . '<style>@media only screen and (max-width:' . ( $width + 20 ) . 'px){.qm-wrap{width:100%!important}.qm-col{display:block!important;width:100%!important;box-sizing:border-box}.qm-hp{display:none!important;max-height:0;overflow:hidden}.qm-hd{display:table!important}}</style></head>'
             . '<body style="margin:0;padding:0;background:' . esc_attr( $s['bg'] ) . ';">'
             . '<div style="display:none;max-height:0;overflow:hidden;">' . esc_html( strtr( (string) ( $ctx['preheader'] ?? '' ), $tokens ) ) . '</div>'
-            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:' . esc_attr( $s['bg'] ) . ';"><tr><td align="center" style="padding:24px 12px;">'
+            . '<table role="presentation" dir="' . ( $rtl ? 'rtl' : 'ltr' ) . '" width="100%" cellpadding="0" cellspacing="0" style="direction:' . ( $rtl ? 'rtl' : 'ltr' ) . ';background:' . esc_attr( $s['bg'] ) . ';"><tr><td align="center" style="padding:24px 12px;">'
             . '<table role="presentation" class="qm-wrap" width="' . $width . '" cellpadding="0" cellspacing="0" style="width:100%;max-width:' . $width . 'px;background:' . esc_attr( $s['content_bg'] ) . ';border-radius:12px;overflow:hidden;">' . $body . '</table>'
             . ( $footer !== '' ? '<table role="presentation" class="qm-wrap" width="' . $width . '" cellpadding="0" cellspacing="0" style="width:100%;max-width:' . $width . 'px;"><tr><td style="padding:16px 24px;font-family:' . $font . ';font-size:12px;line-height:1.6;color:#77748b;text-align:center;">' . $footer . '</td></tr></table>' : '' )
             . '</td></tr></table></body></html>';
@@ -363,14 +363,25 @@ class Qwoo_Email_Render {
     private static function front_photos( string $html ): string {
         $front = class_exists( 'Qwoo_Technical_Settings' ) ? rtrim( (string) Qwoo_Technical_Settings::get_primary_frontend_domain(), '/' ) : '';
         if ( $front === '' || strpos( $html, '/wp-content/uploads/' ) === false ) return $html;
+        // The uploads folder's own address (with /sites/<id> on a sub-site of the shared demos backend) → the storefront's
+        // (2026-12-13: replacing only /wp-content/uploads gave demo stores /uploads/sites/<id>/sites/<id>/… , a 404, so
+        // every email logo showed its alt text). The plain /wp-content/uploads base only on a single site.
+        $sub  = is_multisite() && ! is_main_site();
+        $base = untrailingslashit( (string) ( wp_get_upload_dir()['baseurl'] ?? '' ) );
         $from = array_unique( array_filter( [
-            untrailingslashit( content_url( 'uploads' ) ),
+            $base,
+            $base !== '' ? set_url_scheme( $base, 'http' ) : '',
+            $base !== '' ? set_url_scheme( $base, 'https' ) : '',
+            $sub ? '' : untrailingslashit( content_url( 'uploads' ) ),
             class_exists( 'Qwoo_Technical_Settings' ) ? untrailingslashit( (string) Qwoo_Technical_Settings::uploads_backend_base() ) : '',
         ] ) );
+        usort( $from, static fn( $x, $y ) => strlen( $y ) - strlen( $x ) );
         $to = Qwoo_Technical_Settings::front_uploads( $front );
-        foreach ( $from as $base ) {
-            if ( $base !== $to ) $html = str_replace( $base . '/', $to . '/', $html );
+        foreach ( $from as $b ) {
+            if ( $b !== $to && strpos( $b, $to ) !== 0 ) $html = str_replace( $b . '/', $to . '/', $html );
         }
+        // Any doubled sub-site folder left from older text: /sites/<id>/sites/<id>/ → /sites/<id>/.
+        if ( $sub ) $html = str_replace( '/sites/' . get_current_blog_id() . '/sites/' . get_current_blog_id() . '/', '/sites/' . get_current_blog_id() . '/', $html );
         return $html;
     }
 
