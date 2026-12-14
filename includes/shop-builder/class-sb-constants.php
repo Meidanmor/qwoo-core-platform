@@ -1391,6 +1391,8 @@ abstract class Shop_Builder_Constants {
                             'align' => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'style', 'group' => 'Layout', 'responsive' => true, 'default' => 'default', 'options' => self::ALIGN_OPTIONS ],
                             'ts:price' => [ 'type' => 'text_style', 'label' => 'Price' ],
                             'ts:old' => [ 'type' => 'text_style', 'label' => 'Old Price', 'parts' => [ 'font', 'size', 'line_height', 'color' ] ],
+                            'old_place' => [ 'type' => 'select', 'label' => 'Old Price Place', 'tab' => 'style', 'group' => 'Old price', 'default' => 'auto', 'options' => [ 'auto' => 'As the language reads (after in Hebrew)', 'before' => 'Before the price', 'after' => 'After the price' ], 'show_if' => [ 'show_old' => true ] ],
+                            'old_gap'   => [ 'type' => 'length', 'label' => 'Space Between The Prices', 'tab' => 'style', 'group' => 'Old price', 'placeholder' => 'e.g. 6px', 'show_if' => [ 'show_old' => true ] ],
                     ],
             ],
             'lp_excerpt' => [
@@ -1777,6 +1779,8 @@ abstract class Shop_Builder_Constants {
                     'fields' => [
                             'align'    => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'style', 'default' => 'default', 'options' => self::ALIGN_OPTIONS ],
                             'ts:price' => [ 'type' => 'text_style', 'label' => 'Price' ],
+                            'old_place' => [ 'type' => 'select', 'label' => 'Old Price Place', 'tab' => 'style', 'group' => 'Old price', 'default' => 'auto', 'options' => [ 'auto' => 'As the language reads (after in Hebrew)', 'before' => 'Before the price', 'after' => 'After the price' ] ],
+                            'old_gap'   => [ 'type' => 'length', 'label' => 'Space Between The Prices', 'tab' => 'style', 'group' => 'Old price', 'placeholder' => 'e.g. 6px' ],
                             'deal_badge'    => [ 'type' => 'toggle', 'label' => 'Show Deal Labels', 'tab' => 'content', 'default' => true ],
                             'cashback'      => [ 'type' => 'toggle', 'label' => 'Show The Cashback For This Price', 'tab' => 'content', 'default' => false,
                                     'help' => 'Marketing → Cashback on: "You\'ll get ₪X back as credit", worked out from the price (and the chosen option). Shoppers who aren\'t signed in get a sign-in link.' ],
