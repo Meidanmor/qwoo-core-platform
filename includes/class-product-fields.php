@@ -37,7 +37,9 @@ class Qwoo_Product_Fields {
     const TERM_META   = 'qwoo_fields';
     const ITEM        = 'qwoo_fields';
     const ORDER_ITEM  = '_qwoo_fields';
-    const TYPES       = [ 'text', 'textarea', 'date', 'choice', 'checkbox', 'file' ];
+    const TYPES       = [ 'text', 'textarea', 'date', 'choice', 'checkbox', 'file', 'qty' ];
+    const QTY_OPTIONS = 60;     // "Choose with quantities": up to 60 choices
+    const QTY_TOP     = 500;    // the highest total an owner can set
     const MAX_FIELDS  = 15;
     const MAX_OPTIONS = 30;
     const MAX_PRICE   = 100000;
@@ -116,6 +118,31 @@ class Qwoo_Product_Fields {
             $out['max']    = $mb > 0 ? min( round( $mb, 1 ), (float) self::FILE_MB ) : (float) self::FILE_MB;
             $out['accept'] = in_array( $f['accept'] ?? '', [ 'image', 'pdf', 'both' ], true ) ? $f['accept'] : 'both';
         }
+        if ( $type === 'qty' ) {
+            $out['price'] = 0.0;
+            $out['max']   = max( 1, min( self::QTY_TOP, (int) ( $f['max'] ?? 0 ) ?: 12 ) );
+            $out['min']   = max( 0, min( $out['max'], (int) ( $f['min'] ?? 0 ) ) );
+            $per          = (int) ( $f['per'] ?? 0 );
+            $out['per']   = $per > 0 ? min( $per, $out['max'] ) : 0;
+            $out['fill']  = ! isset( $f['fill'] ) || ( ! empty( $f['fill'] ) && $f['fill'] !== 'false' );
+            $options      = [];
+            $seen         = [];
+            foreach ( array_slice( is_array( $f['options'] ?? null ) ? $f['options'] : [], 0, self::QTY_OPTIONS ) as $o ) {
+                if ( is_string( $o ) ) $o = [ 'label' => $o ];
+                if ( ! is_array( $o ) ) continue;
+                $ol = trim( mb_substr( sanitize_text_field( (string) ( $o['label'] ?? '' ) ), 0, 80 ) );
+                if ( $ol === '' || isset( $seen[ mb_strtolower( $ol ) ] ) ) continue;
+                $seen[ mb_strtolower( $ol ) ] = true;
+                $oid   = preg_match( '/^[a-z0-9]{2,16}$/', (string) ( $o['id'] ?? '' ) ) ? (string) $o['id'] : 'o' . bin2hex( random_bytes( 3 ) );
+                $color = sanitize_hex_color( (string) ( $o['color'] ?? '' ) ) ?: '';
+                $image = absint( $o['image'] ?? 0 );
+                if ( $image && ! wp_attachment_is_image( $image ) ) $image = 0;
+                $options[] = [ 'id' => $oid, 'label' => $ol, 'image' => $image, 'color' => $color, 'out' => ! empty( $o['out'] ) && $o['out'] !== 'false' ];
+            }
+            if ( ! $options ) return null;
+            $out['options'] = $options;
+            return $out;
+        }
         if ( $type === 'choice' ) {
             $out['display'] = ( $f['display'] ?? '' ) === 'buttons' ? 'buttons' : 'dropdown';
             $options        = [];
@@ -164,7 +191,19 @@ class Qwoo_Product_Fields {
         return [
             'fields' => self::clean_list( $raw['fields'] ?? [] ),
             'off'    => array_values( array_filter( array_map( 'strval', (array) ( $raw['off'] ?? [] ) ), static fn( $id ) => preg_match( '/^[a-z0-9]{4,16}$/', $id ) ) ),
+            'limits' => self::clean_limits( $raw['limits'] ?? [] ),
         ];
+    }
+
+    /** { field id: total } — this product's own "up to" for a category's Choose-with-quantities field. */
+    public static function clean_limits( $in ): array {
+        $out = [];
+        foreach ( is_array( $in ) || is_object( $in ) ? (array) $in : [] as $id => $n ) {
+            $n = (int) $n;
+            if ( preg_match( '/^[a-z0-9]{4,16}$/', (string) $id ) && $n > 0 ) $out[ (string) $id ] = min( $n, self::QTY_TOP );
+            if ( count( $out ) >= self::MAX_FIELDS ) break;
+        }
+        return $out;
     }
 
     public static function category_fields( int $term_id ): array {
@@ -195,6 +234,11 @@ class Qwoo_Product_Fields {
             foreach ( $group['fields'] as $f ) {
                 if ( isset( $ids[ $f['id'] ] ) || in_array( $f['id'], $own['off'], true ) ) continue;
                 $ids[ $f['id'] ] = true;
+                if ( $f['type'] === 'qty' && isset( $own['limits'][ $f['id'] ] ) ) {
+                    $f['max'] = $own['limits'][ $f['id'] ];
+                    $f['min'] = min( $f['min'], $f['max'] );
+                    if ( $f['per'] ) $f['per'] = min( $f['per'], $f['max'] );
+                }
                 $list[]          = $f;
             }
         }
@@ -215,28 +259,42 @@ class Qwoo_Product_Fields {
     public static function for_editor( WC_Product $p ): array {
         $own = self::own( $p );
         return [
-            'custom_fields'           => $own['fields'],
+            'custom_fields'           => self::for_dashboard( $own['fields'] ),
             'custom_fields_off'       => $own['off'],
+            'custom_fields_limits'    => (object) $own['limits'],
             'custom_fields_inherited' => self::inherited( $p ),
         ];
     }
 
+    /** A list for the dashboard: choice pictures carry their small address too. */
+    public static function for_dashboard( array $list ): array {
+        foreach ( $list as &$f ) {
+            if ( $f['type'] !== 'qty' ) continue;
+            foreach ( $f['options'] as &$o ) $o['image_url'] = $o['image'] ? ( wp_get_attachment_image_url( $o['image'], 'thumbnail' ) ?: '' ) : '';
+            unset( $o );
+        }
+        unset( $f );
+        return $list;
+    }
+
     /** A save from the dashboard: only the keys it sent change. */
     public static function save_product( WC_Product $p, array $f ): void {
-        if ( ! array_key_exists( 'custom_fields', $f ) && ! array_key_exists( 'custom_fields_off', $f ) ) return;
+        if ( ! array_key_exists( 'custom_fields', $f ) && ! array_key_exists( 'custom_fields_off', $f ) && ! array_key_exists( 'custom_fields_limits', $f ) ) return;
         $own = self::own( $p );
         if ( array_key_exists( 'custom_fields', $f ) ) $own['fields'] = self::clean_list( $f['custom_fields'] );
         if ( array_key_exists( 'custom_fields_off', $f ) ) {
             $own['off'] = array_values( array_unique( array_filter( array_map( 'strval', (array) $f['custom_fields_off'] ), static fn( $id ) => preg_match( '/^[a-z0-9]{4,16}$/', $id ) ) ) );
         }
+        if ( array_key_exists( 'custom_fields_limits', $f ) ) $own['limits'] = self::clean_limits( $f['custom_fields_limits'] );
         self::write_own( $p->get_id(), $own );
     }
 
     public static function write_own( int $product_id, array $own ): void {
-        if ( ! $own['fields'] && ! $own['off'] ) {
+        $limits = $own['limits'] ?? [];
+        if ( ! $own['fields'] && ! $own['off'] && ! $limits ) {
             delete_post_meta( $product_id, self::META );
         } else {
-            update_post_meta( $product_id, self::META, [ 'fields' => $own['fields'], 'off' => array_values( $own['off'] ) ] );
+            update_post_meta( $product_id, self::META, [ 'fields' => $own['fields'], 'off' => array_values( $own['off'] ) ] + ( $limits ? [ 'limits' => $limits ] : [] ) );
         }
     }
 
@@ -276,6 +334,16 @@ class Qwoo_Product_Fields {
             if ( isset( $f['placeholder'] ) ) $out['placeholder'] = $f['placeholder'];
             if ( isset( $f['accept'] ) ) $out['accept'] = $f['accept'];
             if ( isset( $f['display'] ) ) $out['display'] = $f['display'];
+            if ( $f['type'] === 'qty' ) {
+                $out['min']     = $f['min'];
+                $out['per']     = $f['per'];
+                $out['fill']    = $f['fill'];
+                $out['options'] = array_map( static function ( $o ) {
+                    $img = $o['image'] ? wp_get_attachment_image_url( $o['image'], 'thumbnail' ) : '';
+                    return [ 'id' => $o['id'], 'label' => $o['label'], 'image' => $img ?: '', 'color' => $o['color'], 'out' => $o['out'] ];
+                }, $f['options'] );
+                return $out;
+            }
             if ( isset( $f['options'] ) ) {
                 $out['options'] = array_map( static fn( $o ) => [ 'id' => $o['id'], 'label' => $o['label'], 'price' => self::minor( (float) $o['price'] ) ], $f['options'] );
             }
@@ -330,6 +398,14 @@ class Qwoo_Product_Fields {
                         $a['price']  = (float) $hit['price'];
                     }
                     break;
+                case 'qty':
+                    $picked = self::clean_picks( $f, $raw );
+                    if ( is_wp_error( $picked ) ) return $picked;
+                    if ( $picked ) {
+                        $a['picks'] = $picked;
+                        $a['value'] = self::picks_text( $f, $picked );
+                    }
+                    break;
                 case 'checkbox':
                     if ( $raw === true || $raw === 1 || in_array( (string) $raw, [ '1', 'true', 'yes', 'on' ], true ) ) {
                         $a['value'] = self::l( 'Yes', 'כן' );
@@ -363,10 +439,61 @@ class Qwoo_Product_Fields {
             if ( in_array( $f['type'], [ 'text', 'textarea', 'date', 'file' ], true ) ) $a['price'] = (float) $f['price'];
             $answers[] = $a;
         }
-        $sig = array_map( static fn( $a ) => [ $a['id'], $a['value'], $a['file']['token'] ?? '' ], $answers );
+        $sig = array_map( static fn( $a ) => [ $a['id'], $a['value'], $a['file']['token'] ?? '', $a['picks'] ?? [] ], $answers );
         // The storefront's own key for these answers (it matches its cart lines by it), else one made here.
         $key = is_string( $in['_key'] ?? null ) && preg_match( '/^[a-z0-9]{6,24}$/', $in['_key'] ) ? $in['_key'] : substr( md5( wp_json_encode( $sig ) ), 0, 12 );
         return [ 'key' => $answers ? $key : '', 'answers' => $answers ];
+    }
+
+    /**
+     * A Choose-with-quantities answer ({ option id: count }, or "id:n,id:n") checked against the
+     * field: [ option id => count ] in the owner's order, or WP_Error. Nothing chosen = [].
+     */
+    public static function clean_picks( array $f, $raw ) {
+        if ( is_string( $raw ) && $raw !== '' ) {
+            $parsed = [];
+            foreach ( explode( ',', $raw ) as $pair ) {
+                $bits = explode( ':', $pair );
+                if ( count( $bits ) === 2 ) $parsed[ trim( $bits[0] ) ] = $bits[1];
+            }
+            $raw = $parsed;
+        }
+        $raw   = is_array( $raw ) ? $raw : [];
+        $out   = [];
+        $total = 0;
+        foreach ( $f['options'] as $o ) {
+            $n = $raw[ $o['id'] ] ?? 0;
+            if ( ! is_scalar( $n ) || ! preg_match( '/^\d{1,4}$/', (string) $n ) ) $n = 0;
+            $n = (int) $n;
+            if ( $n <= 0 ) continue;
+            if ( $o['out'] ) return new WP_Error( 'qwoo_fields', sprintf( self::l( '“%s” is sold out right now. Choose another.', '„%s” אזל כרגע. אפשר לבחור אחר.' ), $o['label'] ) );
+            if ( $f['per'] && $n > $f['per'] ) return new WP_Error( 'qwoo_fields', sprintf( self::l( 'Up to %1$d of “%2$s”.', 'אפשר עד %1$d מ„%2$s”.' ), $f['per'], $o['label'] ) );
+            $out[ $o['id'] ] = $n;
+            $total          += $n;
+        }
+        $known = array_column( $f['options'], 'id' );
+        foreach ( $raw as $id => $n ) {
+            if ( is_scalar( $n ) && (int) $n > 0 && ! in_array( (string) $id, $known, true ) ) {
+                return new WP_Error( 'qwoo_fields', sprintf( self::l( 'One of the choices for “%s” isn\'t there any more. Choose again.', 'אחת הבחירות עבור „%s” כבר לא קיימת. צריך לבחור שוב.' ), $f['label'] ) );
+            }
+        }
+        if ( $total > $f['max'] ) return new WP_Error( 'qwoo_fields', sprintf( self::l( 'Up to %1$d in all for “%2$s”.', 'אפשר עד %1$d בסך הכול עבור „%2$s”.' ), $f['max'], $f['label'] ) );
+        if ( $total && $f['min'] && $total < $f['min'] ) return new WP_Error( 'qwoo_fields', sprintf( self::l( 'Choose at least %1$d for “%2$s”.', 'צריך לבחור לפחות %1$d עבור „%2$s”.' ), $f['min'], $f['label'] ) );
+        return $out;
+    }
+
+    /** "6 × Pistachio, 4 × Salted caramel" (+ "14 of the store's choice" when there is room left). */
+    public static function picks_text( array $f, array $picks ): string {
+        $names = array_column( $f['options'], 'label', 'id' );
+        $parts = [];
+        $total = 0;
+        foreach ( $picks as $id => $n ) {
+            $parts[] = $n . ' × ' . ( $names[ $id ] ?? $id );
+            $total  += $n;
+        }
+        $text = implode( ', ', $parts );
+        if ( $total < $f['max'] ) $text .= ' · ' . sprintf( self::l( '%d of the store\'s choice', '%d לבחירת החנות' ), $f['max'] - $total );
+        return $text;
     }
 
     /** add-item with qwoo_fields: the answers go on the cart line; a required question left out stops the add. */
@@ -448,7 +575,7 @@ class Qwoo_Product_Fields {
             'key'     => (string) $f['key'],
             'answers' => array_map( static fn( $a ) => [
                 'id' => $a['id'], 'label' => $a['label'], 'type' => $a['type'], 'value' => (string) ( $a['shown'] ?? $a['value'] ),
-                'raw' => $a['type'] === 'file' ? 'u:' . ( $a['file']['token'] ?? '' ) : ( $a['type'] === 'choice' ? (string) ( $a['option'] ?? '' ) : ( $a['type'] === 'checkbox' ? true : (string) $a['value'] ) ),
+                'raw' => $a['type'] === 'qty' ? (object) ( $a['picks'] ?? [] ) : ( $a['type'] === 'file' ? 'u:' . ( $a['file']['token'] ?? '' ) : ( $a['type'] === 'choice' ? (string) ( $a['option'] ?? '' ) : ( $a['type'] === 'checkbox' ? true : (string) $a['value'] ) ) ),
                 'price' => self::minor( (float) ( $a['price'] ?? 0 ) ),
             ], $f['answers'] ),
         ];
@@ -665,7 +792,7 @@ class Qwoo_Product_Fields {
     /** For the store copy file: the product's own questions, or null. */
     public static function export_product( int $id ): ?array {
         $own = self::own( $id );
-        return $own['fields'] || $own['off'] ? $own : null;
+        return $own['fields'] || $own['off'] || $own['limits'] ? $own : null;
     }
 
     public static function import_product( int $id, $in ): void {
@@ -674,6 +801,7 @@ class Qwoo_Product_Fields {
             return;
         }
         self::write_own( $id, [
+            'limits' => self::clean_limits( $in['limits'] ?? [] ),
             'fields' => self::clean_list( $in['fields'] ?? [] ),
             'off'    => array_values( array_filter( array_map( 'strval', (array) ( $in['off'] ?? [] ) ), static fn( $x ) => preg_match( '/^[a-z0-9]{4,16}$/', $x ) ) ),
         ] );

@@ -1561,7 +1561,7 @@ class Qwoo_Platform_Dashboard {
             'seo_defaults' => Qwoo_Seo::term_defaults( $term ),
             'translations' => Qwoo_Translations::for_dashboard( 'term', (int) $term->term_id, true ),
             // Questions every product in this category asks the shopper (Qwoo_Product_Fields).
-            'custom_fields' => Qwoo_Product_Fields::category_fields( (int) $term->term_id ),
+            'custom_fields' => Qwoo_Product_Fields::for_dashboard( Qwoo_Product_Fields::category_fields( (int) $term->term_id ) ),
         ];
     }
 
