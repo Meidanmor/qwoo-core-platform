@@ -1578,7 +1578,17 @@ class Qwoo_Deals {
                 }
             }
         }
+        // Product options and their values, for "only items with this option value" (the editor's lists).
+        $attributes = [];
+        foreach ( array_slice( (array) wc_get_attribute_taxonomies(), 0, 60 ) as $a ) {
+            $tax = wc_attribute_taxonomy_name( $a->attribute_name );
+            if ( ! taxonomy_exists( $tax ) ) continue;
+            $terms = get_terms( [ 'taxonomy' => $tax, 'hide_empty' => false, 'number' => 200 ] );
+            if ( is_wp_error( $terms ) || ! $terms ) continue;
+            $attributes[] = [ 'taxonomy' => $tax, 'name' => (string) $a->attribute_label, 'terms' => array_map( static fn( $t ) => [ 'id' => (int) $t->term_id, 'name' => (string) $t->name ], array_values( $terms ) ) ];
+        }
         return [
+            'attributes' => $attributes,
             'currency'  => get_woocommerce_currency(),
             'timezone'  => wp_timezone_string(),
             'now'       => wp_date( 'Y-m-d H:i' ),
@@ -1610,6 +1620,18 @@ class Qwoo_Deals {
                 if ( ! $d ) return new WP_Error( 'deal', 'This deal doesn\'t exist any more.' );
                 unset( $d['created'], $d['updated'] );
                 return self::save( [ 'on' => ! empty( $p['on'] ) ] + $d );
+            case 'deal_options':
+                // A product's options (variations), to choose which one is a gift or is in a deal.
+                $p = wc_get_product( (int) ( $p['product'] ?? 0 ) );
+                $out = [];
+                if ( $p && $p->is_type( 'variable' ) ) {
+                    foreach ( array_slice( (array) $p->get_children(), 0, 200 ) as $vid ) {
+                        $v = wc_get_product( (int) $vid );
+                        if ( ! $v || $v->get_status() !== 'publish' ) continue;
+                        $out[] = [ 'id' => (int) $vid, 'name' => wp_strip_all_tags( wc_get_formatted_variation( $v, true, false, false ) ) ?: '#' . $vid, 'any' => in_array( '', array_map( 'strval', (array) $v->get_attributes() ), true ) ];
+                    }
+                }
+                return [ 'product' => $p ? $p->get_id() : 0, 'name' => $p ? wp_strip_all_tags( $p->get_name() ) : '', 'options' => $out ];
             case 'deal_delete':
                 $all = self::all();
                 $id  = (int) ( $p['id'] ?? 0 );

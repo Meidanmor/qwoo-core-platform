@@ -131,6 +131,7 @@ trait Qwoo_Platform_Growth {
             case 'deals_list':
             case 'deal_get':
             case 'deal_check':
+            case 'deal_options':
             case 'deal_save':
             case 'deal_toggle':
             case 'deal_delete':
