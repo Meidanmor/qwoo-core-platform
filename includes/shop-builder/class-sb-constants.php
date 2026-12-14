@@ -1819,6 +1819,10 @@ abstract class Shop_Builder_Constants {
                             'choice_color'        => [ 'type' => 'color', 'label' => 'Chosen Option Color', 'tab' => 'style', 'group' => 'Options', 'default' => '', 'hide_if' => [ 'choice_style' => 'select' ] ],
                             'choice_radius'       => [ 'type' => 'length', 'label' => 'Option Corner Radius', 'tab' => 'style', 'group' => 'Options', 'placeholder' => '12px', 'hide_if' => [ 'choice_style' => 'select' ] ],
                             'show_quantity'       => [ 'type' => 'toggle', 'label' => 'Show the quantity', 'tab' => 'content', 'default' => true ],
+                            // 2026-12-14: same box as the cart rows. Empty = rounded frame, 44px.
+                            'qty_look'            => [ 'type' => 'select', 'label' => 'Quantity Box', 'tab' => 'style', 'group' => 'Quantity', 'default' => 'round', 'options' => [ 'round' => 'Rounded frame', 'square' => 'Square frame', 'filled' => 'Filled', 'plain' => 'No frame' ], 'show_if' => [ 'show_quantity' => true ] ],
+                            'qty_color'           => [ 'type' => 'color', 'label' => 'Quantity Box Color', 'tab' => 'style', 'group' => 'Quantity', 'default' => '', 'show_if' => [ 'show_quantity' => true ] ],
+                            'qty_height'          => [ 'type' => 'length', 'label' => 'Quantity Box Height', 'tab' => 'style', 'group' => 'Quantity', 'placeholder' => 'e.g. 44px', 'show_if' => [ 'show_quantity' => true ] ],
                             'button_label'        => [ 'type' => 'text', 'label' => 'Button Text', 'tab' => 'content', 'default' => '', 'placeholder' => 'Add to Cart', 'settings_link' => self::ZERO_PRICE_LINK ],
                             'icon'                => [ 'type' => 'select', 'label' => 'Icon', 'tab' => 'content', 'default' => 'none',
                                     'options' => [ 'none' => 'No icon', 'add' => 'Plus', 'bag' => 'Bag', 'cart' => 'Cart' ] ],
