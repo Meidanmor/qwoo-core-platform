@@ -112,6 +112,8 @@ require_once QWOO_PATH . 'includes/trait-platform-growth.php';
 require_once QWOO_PATH . 'includes/trait-platform-payments.php';
 require_once QWOO_PATH . 'includes/class-grow.php';
 require_once QWOO_PATH . 'includes/class-cardcom.php';
+require_once QWOO_PATH . 'includes/class-payplus.php';
+require_once QWOO_PATH . 'includes/class-paypal.php';
 require_once QWOO_PATH . 'includes/class-couriers.php';
 require_once QWOO_PATH . 'includes/class-courier-hfd.php';
 require_once QWOO_PATH . 'includes/class-courier-lionwheel.php';

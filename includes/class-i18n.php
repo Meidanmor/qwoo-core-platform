@@ -238,6 +238,7 @@ class Qwoo_I18n {
         'Pickup'                                                                                    => 'איסוף עצמי',
         // Grow payments (checkout and the payment page's description).
         'Credit card'                                                                               => 'כרטיס אשראי',
+        'Credit card, Bit and more'                                                                 => 'כרטיס אשראי, ביט ועוד',
         'Order #{n}'                                                                                => 'הזמנה {n}',
         'Shipping'                                                                                  => 'משלוח',
         'Item'                                                                                      => 'פריט',

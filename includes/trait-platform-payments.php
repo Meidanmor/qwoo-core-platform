@@ -36,7 +36,22 @@ trait Qwoo_Platform_Payments {
         $out['grow'] = Qwoo_Grow::dashboard_state();
         // Cardcom (Israeli stores), the same way.
         $out['cardcom'] = Qwoo_Cardcom::dashboard_state();
+        // PayPlus (Israeli stores) and PayPal (every store).
+        $out['payplus'] = Qwoo_PayPlus::dashboard_state();
+        $out['paypal']  = Qwoo_PayPal::dashboard_state();
         return $out;
+    }
+
+    /** PayPlus's settings (Qwoo_PayPlus::save). The platform asks for the owner's password when the keys change. */
+    private static function action_payplus_save( array $params ) {
+        $error = Qwoo_PayPlus::save( $params );
+        return $error !== null ? self::bad( $error ) : self::action_payments_get();
+    }
+
+    /** PayPal's settings (Qwoo_PayPal::save). The platform asks for the owner's password when the keys change. */
+    private static function action_paypal_save( array $params ) {
+        $error = Qwoo_PayPal::save( $params );
+        return $error !== null ? self::bad( $error ) : self::action_payments_get();
     }
 
     /** Cardcom's settings (Qwoo_Cardcom::save). The platform asks for the owner's password when the details change. */
@@ -285,7 +300,7 @@ trait Qwoo_Platform_Payments {
         $gateways = class_exists( 'WooCommerce' ) && WC()->payment_gateways() ? WC()->payment_gateways()->payment_gateways() : [];
         foreach ( $gateways as $id => $gateway ) {
             // Grow and Cardcom: one WooCommerce method per way to pay, shown only when it can take payments.
-            $grow = strpos( (string) $id, 'grow_' ) === 0 || strpos( (string) $id, 'cardcom_' ) === 0;
+            $grow = strpos( (string) $id, 'grow_' ) === 0 || strpos( (string) $id, 'cardcom_' ) === 0 || in_array( $id, [ 'payplus', 'openly_paypal' ], true );
             if ( $gateway->enabled !== 'yes' || ( ! $grow && ! in_array( $id, [ 'stripe', 'cod', 'bacs' ], true ) ) ) {
                 continue;
             }
