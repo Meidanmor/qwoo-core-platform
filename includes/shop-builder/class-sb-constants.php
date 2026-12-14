@@ -1357,6 +1357,8 @@ abstract class Shop_Builder_Constants {
                     'label' => 'Product Image', 'category' => 'dynamic', 'pages' => [ 'loop_product' ], 'icon' => 'format-image',
                     'fields' => self::LOOP_IMAGE_FIELDS + [
                             'show_badge' => [ 'type' => 'toggle', 'label' => 'Show the Sale / Sold out label', 'tab' => 'content', 'default' => true ],
+                            // Marketing → Deals: the deal's own text on the product ("1+1"), under the Sale label.
+                            'deal_badge' => [ 'type' => 'toggle', 'label' => 'Show Deal Labels', 'tab' => 'content', 'default' => true ],
                             'badge_position' => [ 'type' => 'select', 'label' => 'Label Position', 'tab' => 'content', 'default' => 'top-start', 'show_if' => [ 'show_badge' => true ],
                                     'options' => [ 'top-start' => 'Top, start', 'top-end' => 'Top, end', 'bottom-start' => 'Bottom, start', 'bottom-end' => 'Bottom, end' ] ],
                             'badge_text' => [ 'type' => 'select', 'label' => 'Sale Label Shows', 'tab' => 'content', 'default' => 'sale', 'show_if' => [ 'show_badge' => true ],
@@ -1775,6 +1777,7 @@ abstract class Shop_Builder_Constants {
                     'fields' => [
                             'align'    => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'style', 'default' => 'default', 'options' => self::ALIGN_OPTIONS ],
                             'ts:price' => [ 'type' => 'text_style', 'label' => 'Price' ],
+                            'deal_badge'    => [ 'type' => 'toggle', 'label' => 'Show Deal Labels', 'tab' => 'content', 'default' => true ],
                             'cashback'      => [ 'type' => 'toggle', 'label' => 'Show The Cashback For This Price', 'tab' => 'content', 'default' => false,
                                     'help' => 'Marketing → Cashback on: "You\'ll get ₪X back as credit", worked out from the price (and the chosen option). Shoppers who aren\'t signed in get a sign-in link.' ],
                             'cashback_text' => [ 'type' => 'text', 'label' => 'Cashback Text', 'tab' => 'content', 'default' => '', 'show_if' => [ 'cashback' => true ],
