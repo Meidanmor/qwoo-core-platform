@@ -2993,6 +2993,25 @@ abstract class Shop_Builder_Constants {
                             'autoplay'   => [ 'type' => 'toggle', 'label' => 'Autoplay (muted)', 'tab' => 'content' ],
                             'loop'       => [ 'type' => 'toggle', 'label' => 'Loop', 'tab' => 'content' ],
                             'controls'   => [ 'type' => 'toggle', 'label' => 'Show player controls', 'tab' => 'content', 'default' => true ],
+                            // 2026-12-14 (owner via Marketing, ByLee box opening): the scroll sets the video's time, like the 3D Model's
+                            // "Its Movement Follows The Scroll". Smooth only with a video that has a keyframe every frame or few (-g 1..5).
+                            'scroll_play'    => [ 'type' => 'toggle', 'label' => 'The Video Follows The Scroll', 'tab' => 'content', 'default' => false,
+                                    'show_if' => [ 'source' => [ 'file', 'url' ] ],
+                                    'help' => 'The video stays on screen while the page scrolls: scrolling down plays it, scrolling up plays it back. No sound, no controls. Best with short videos (under 15 seconds).' ],
+                            'scroll_length'  => [ 'type' => 'select', 'label' => 'Scroll For The Whole Video', 'tab' => 'content', 'default' => 'normal',
+                                    'show_if' => [ 'scroll_play' => true ],
+                                    'options' => [ 'short' => 'Short (2 screens)', 'normal' => 'Normal (3.5 screens)', 'long' => 'Long (6 screens)' ] ],
+                            'captions'       => [ 'type' => 'repeater', 'label' => 'Texts Along The Video', 'tab' => 'content', 'max_items' => 8,
+                                    'show_if' => [ 'scroll_play' => true ], 'title_field' => 'title', 'item_label' => 'Text', 'add_label' => '+ Add Text',
+                                    'help' => 'Each text shows in turn, for an equal part of the scroll.',
+                                    'fields' => [
+                                            'kicker' => [ 'type' => 'text', 'label' => 'Small Line Above', 'placeholder' => 'e.g. 01 · The box' ],
+                                            'title'  => [ 'type' => 'text', 'label' => 'Title', 'placeholder' => 'e.g. Wrapped by hand' ],
+                                            'body'   => [ 'type' => 'textarea', 'label' => 'Text' ],
+                                    ] ],
+                            'caption_look'   => [ 'type' => 'select', 'label' => 'Text Look', 'tab' => 'content', 'default' => 'card',
+                                    'show_if' => [ 'scroll_play' => true ],
+                                    'options' => [ 'card' => 'Side card', 'caption' => 'Short caption', 'big' => 'Big words over the video' ] ],
 
                             'aspect_ratio' => [ 'type' => 'select', 'label' => 'Aspect Ratio', 'tab' => 'style', 'group' => 'Size', 'responsive' => true, 'default' => '16/9',
                                     'options' => [ '16/9' => '16:9 (widescreen)', '4/3' => '4:3', '1/1' => 'Square', '9/16' => '9:16 (vertical / reels)', '21/9' => '21:9 (cinema)' ] ],
@@ -3000,6 +3019,10 @@ abstract class Shop_Builder_Constants {
                             'alignment'    => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'style', 'group' => 'Size', 'responsive' => true,
                                     'options' => self::ALIGN_OPTIONS, 'default' => 'center' ],
                             'border_radius' => [ 'type' => 'length', 'label' => 'Corner Radius', 'tab' => 'style', 'group' => 'Size', 'placeholder' => 'e.g. 12px' ],
+                            'caption_bg'    => [ 'type' => 'color', 'label' => 'Text Card Background', 'tab' => 'style', 'group' => 'Texts Along The Video', 'show_if' => [ 'scroll_play' => true ] ],
+                            'ts:kicker'     => [ 'type' => 'text_style', 'label' => 'Small Line Above', 'show_if' => [ 'scroll_play' => true ] ],
+                            'ts:title'      => [ 'type' => 'text_style', 'label' => 'Title', 'default_font' => 'headings', 'show_if' => [ 'scroll_play' => true ] ],
+                            'ts:body'       => [ 'type' => 'text_style', 'label' => 'Text', 'show_if' => [ 'scroll_play' => true ] ],
                     ],
             ],
 
