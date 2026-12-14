@@ -2308,7 +2308,7 @@ abstract class Shop_Builder_Constants {
                             'ts:item_price' => [ 'type' => 'text_style', 'label' => 'Price', 'parts' => [ 'font', 'size', 'weight', 'color' ] ],
                             'image_size'    => [ 'type' => 'length', 'label' => 'Picture Size', 'tab' => 'style', 'group' => 'Rows', 'placeholder' => 'e.g. 84px' ],
                             'image_radius'  => [ 'type' => 'length', 'label' => 'Picture Corner Radius', 'tab' => 'style', 'group' => 'Rows', 'placeholder' => 'e.g. 12px' ],
-                            'qty_look'      => [ 'type' => 'select', 'label' => 'Quantity Box', 'tab' => 'style', 'group' => 'Rows', 'default' => 'round', 'options' => [ 'round' => 'Rounded frame', 'square' => 'Square frame', 'filled' => 'Filled' ] ],
+                            'qty_look'      => [ 'type' => 'select', 'label' => 'Quantity Box', 'tab' => 'style', 'group' => 'Rows', 'default' => 'round', 'options' => [ 'round' => 'Rounded frame', 'square' => 'Square frame', 'filled' => 'Filled', 'plain' => 'No frame' ] ],
                             'qty_color'     => [ 'type' => 'color', 'label' => 'Quantity Box Color', 'tab' => 'style', 'group' => 'Rows', 'default' => '' ],
                             'remove_look'   => [ 'type' => 'select', 'label' => 'Remove Button', 'tab' => 'style', 'group' => 'Rows', 'default' => 'both', 'options' => [ 'both' => 'Icon and word', 'icon' => 'Icon only', 'text' => 'Word only' ] ],
                             'divider'       => [ 'type' => 'toggle', 'label' => 'Line Between Products', 'tab' => 'style', 'group' => 'Rows', 'default' => true ],
