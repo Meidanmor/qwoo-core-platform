@@ -1328,8 +1328,8 @@ abstract class Shop_Builder_Constants {
                             'button_bg_color'   => [ 'type' => 'color', 'label' => 'Button Background', 'tab' => 'style', 'group' => 'Button' ],
                             'button_bg_color2' => [ 'type' => 'color', 'label' => 'Second Button Background', 'tab' => 'style', 'group' => 'Button',
                                     'help' => 'Set it for a gradient from the first colour to this one.' ],
-                            'ts:label' => [ 'type' => 'text_style', 'label' => 'Labels', 'parts' => [ 'font', 'size', 'weight', 'line_height', 'color' ] ],
-                            'ts:input' => [ 'type' => 'text_style', 'label' => 'Input Text', 'parts' => [ 'font', 'size', 'line_height', 'color' ] ],
+                            'ts:label' => [ 'type' => 'text_style', 'label' => 'Labels', 'parts' => [ 'font', 'size', 'weight', 'line_height', 'color' ], 'gradient' => false ],
+                            'ts:input' => [ 'type' => 'text_style', 'label' => 'Input Text', 'parts' => [ 'font', 'size', 'line_height', 'color' ], 'gradient' => false ],
                             'ts:button' => [ 'type' => 'text_style', 'label' => 'Button Text', 'default_font' => 'buttons', 'keys' => [ 'size' => 'button_text_size', 'color' => 'button_text_color' ] ],
                             'ts:message' => [ 'type' => 'text_style', 'label' => 'Thank-You Message', 'parts' => [ 'font', 'size', 'line_height', 'color' ] ],
                     ],
@@ -2162,7 +2162,7 @@ abstract class Shop_Builder_Constants {
                             'field_radius' => [ 'type' => 'length', 'label' => 'Corner Radius', 'tab' => 'style', 'group' => 'Box', 'placeholder' => '4px',
                                     'show_if' => [ 'display' => 'dropdown' ] ],
                             'ts:label'     => [ 'type' => 'text_style', 'label' => 'Label', 'show_if' => [ 'show_label' => true ] ],
-                            'ts:value'     => [ 'type' => 'text_style', 'label' => 'Chosen Option', 'show_if' => [ 'display' => 'dropdown' ] ],
+                            'ts:value'     => [ 'type' => 'text_style', 'label' => 'Chosen Option', 'show_if' => [ 'display' => 'dropdown' ], 'gradient' => false ],
 
                             'arrow_icon'   => [ 'type' => 'icon', 'label' => 'Arrow', 'tab' => 'style', 'group' => 'Arrow', 'icon_set' => 'dropdown', 'default' => 'arrow_drop_down',
                                     'show_if' => [ 'display' => 'dropdown' ] ],
@@ -4412,6 +4412,20 @@ abstract class Shop_Builder_Constants {
             'case'        => [ 'type' => 'select', 'label' => 'Letter Case', 'subgroup' => 'Font', 'default' => '',
                     'options' => [ '' => 'As typed', 'uppercase' => 'UPPERCASE', 'lowercase' => 'lowercase', 'capitalize' => 'Capitalize Words' ] ],
     ];
+    /**
+     * Gradient Text on every text style that has a Color (owner, 2026-12-14: "every block with text"): the same
+     * fields the Heading block got on 2026-11-30, named {gradient}, {gradient}_from … ({gradient} = "{prefix}_gradient"
+     * or keys['gradient']). A text style drawn inside a field or a dropdown says 'gradient' => false.
+     */
+    const TEXT_GRADIENT_PARTS = [
+            ''          => [ 'type' => 'toggle', 'label' => 'Gradient Text', 'subgroup' => 'Gradient' ],
+            '_from'     => [ 'type' => 'color', 'label' => 'Gradient Start', 'subgroup' => 'Gradient' ],
+            '_mid'      => [ 'type' => 'color', 'label' => 'Gradient Middle (optional)', 'subgroup' => 'Gradient' ],
+            '_to'       => [ 'type' => 'color', 'label' => 'Gradient End', 'subgroup' => 'Gradient' ],
+            '_angle'    => [ 'type' => 'number', 'label' => 'Gradient Angle (°)', 'subgroup' => 'Gradient', 'min' => 0, 'max' => 360, 'default' => 90 ],
+            '_fallback' => [ 'type' => 'color', 'label' => 'Fallback Color (older browsers)', 'subgroup' => 'Gradient',
+                    'help' => 'Shown where a browser can\'t draw gradient text, and in the accessibility tool\'s high contrast. Empty: the start color.' ],
+    ];
     /** The parts a text style gets when it doesn't list its own. */
     const TEXT_STYLE_DEFAULT_PARTS = [ 'font', 'size', 'weight', 'line_height', 'color', 'spacing', 'case' ];
 
@@ -4493,6 +4507,21 @@ abstract class Shop_Builder_Constants {
                         continue;
                     }
                     $fields[ $name ] = $field;
+                }
+                $parts = $spec['parts'] ?? self::TEXT_STYLE_DEFAULT_PARTS;
+                if ( in_array( 'color', $parts, true ) && ( $spec['gradient'] ?? true ) !== false ) {
+                    $base = $spec['keys']['gradient'] ?? "{$prefix}_gradient";
+                    foreach ( self::TEXT_GRADIENT_PARTS as $suffix => $part ) {
+                        $name = $base . $suffix;
+                        // The Heading and Text blocks define these fields themselves.
+                        if ( isset( $block['fields'][ $name ] ) || isset( $fields[ $name ] ) ) continue;
+                        $field = $part + [ 'tab' => 'style', 'group' => $spec['label'], 'text_style' => $prefix ];
+                        $show  = (array) ( $spec['show_if'] ?? [] );
+                        if ( $suffix !== '' ) $show[ $base ] = true;
+                        if ( $show ) $field['show_if'] = $show;
+                        if ( isset( $spec['hide_if'] ) ) $field['hide_if'] = $spec['hide_if'];
+                        $fields[ $name ] = $field;
+                    }
                 }
             }
             $block['fields'] = $fields;
