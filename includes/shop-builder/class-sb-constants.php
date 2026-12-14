@@ -2299,6 +2299,16 @@ abstract class Shop_Builder_Constants {
                             'empty_text' => [ 'type' => 'text', 'label' => 'Text when the cart is empty', 'tab' => 'content', 'default' => '', 'placeholder' => 'Your cart is empty.' ],
                             'link_text'  => [ 'type' => 'text', 'label' => 'Link to the shop', 'tab' => 'content', 'default' => '', 'placeholder' => 'Go to shop' ],
                             'border_color' => [ 'type' => 'color', 'label' => 'Frame Color', 'tab' => 'style', 'default' => '' ],
+                            // 2026-12-14 (approved prototype): the rows' look. Empty = the built-in look (picture 84px, corners 12px).
+                            'ts:item_name'  => [ 'type' => 'text_style', 'label' => 'Product Name', 'parts' => [ 'font', 'size', 'weight', 'color' ] ],
+                            'ts:item_price' => [ 'type' => 'text_style', 'label' => 'Price', 'parts' => [ 'font', 'size', 'weight', 'color' ] ],
+                            'image_size'    => [ 'type' => 'length', 'label' => 'Picture Size', 'tab' => 'style', 'group' => 'Rows', 'placeholder' => 'e.g. 84px' ],
+                            'image_radius'  => [ 'type' => 'length', 'label' => 'Picture Corner Radius', 'tab' => 'style', 'group' => 'Rows', 'placeholder' => 'e.g. 12px' ],
+                            'qty_look'      => [ 'type' => 'select', 'label' => 'Quantity Box', 'tab' => 'style', 'group' => 'Rows', 'default' => 'round', 'options' => [ 'round' => 'Rounded frame', 'square' => 'Square frame', 'filled' => 'Filled' ] ],
+                            'qty_color'     => [ 'type' => 'color', 'label' => 'Quantity Box Color', 'tab' => 'style', 'group' => 'Rows', 'default' => '' ],
+                            'remove_look'   => [ 'type' => 'select', 'label' => 'Remove Button', 'tab' => 'style', 'group' => 'Rows', 'default' => 'both', 'options' => [ 'both' => 'Icon and word', 'icon' => 'Icon only', 'text' => 'Word only' ] ],
+                            'divider'       => [ 'type' => 'toggle', 'label' => 'Line Between Products', 'tab' => 'style', 'group' => 'Rows', 'default' => true ],
+                            'divider_color' => [ 'type' => 'color', 'label' => 'Line Color', 'tab' => 'style', 'group' => 'Rows', 'default' => '', 'show_if' => [ 'divider' => true ] ],
                     ] + self::CART_CARD_FIELD,
             ],
             'cart_totals' => [
