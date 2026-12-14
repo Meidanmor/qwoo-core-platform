@@ -634,7 +634,7 @@ class Qwoo_Automations {
                 return false;
             case 'coupon_used':
                 if ( ! $order ) return false;
-                $codes = array_map( 'wc_format_coupon_code', $order->get_coupon_codes() );
+                $codes = array_map( 'wc_format_coupon_code', class_exists( 'Qwoo_Deals' ) ? Qwoo_Deals::real_codes( $order->get_coupon_codes() ) : $order->get_coupon_codes() );
                 return ( $step['code'] ?? '' ) === '' ? (bool) $codes : in_array( (string) $step['code'], $codes, true );
             case 'shipping_method':
                 foreach ( $order ? $order->get_shipping_methods() : [] as $method ) {

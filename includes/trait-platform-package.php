@@ -53,6 +53,28 @@ trait Qwoo_Platform_Package {
             : 'The changes are live in your store.' );
     }
 
+    /**
+     * The file's deals, once its products and categories are here: each with this store's ids, turned off. A deal
+     * that would lose one of its products or categories isn't added (it could become a deal on everything).
+     */
+    private static function package_deals() {
+        $deals = get_option( 'qwoo_deals_pending' );
+        delete_option( 'qwoo_deals_pending' );
+        if ( ! is_array( $deals ) || ! $deals || ! class_exists( 'Qwoo_Deals' ) ) return;
+        try {
+            $added = Qwoo_Deals::import( $deals, static function ( $kind, $old ) {
+                if ( $kind === 'product' ) return self::mig_post( [ 'product', 'product_variation' ], (int) $old );
+                if ( $kind === 'product_cat' || $kind === 'product_tag' || strpos( (string) $kind, 'pa_' ) === 0 ) return taxonomy_exists( (string) $kind ) ? self::mig_term( (string) $kind, (int) $old ) : 0;
+                return 0;
+            } );
+        } catch ( Throwable $e ) {
+            self::mig_problem( 'The deals weren\'t copied: ' . $e->getMessage() );
+            return;
+        }
+        if ( $added > 0 ) self::mig_note( $added . ( $added === 1 ? ' deal was' : ' deals were' ) . ' added turned off. Look at each one in Marketing → Deals before turning it on.' );
+        if ( $added < count( $deals ) ) self::mig_note( ( count( $deals ) - $added ) . ' of the file\'s deals weren\'t added: their products or categories aren\'t in this store, or this store already has the most deals it can hold.' );
+    }
+
     private static function mig_is_package() {
         return ( self::$mig['source']['kind'] ?? '' ) === 'package';
     }
@@ -424,6 +446,10 @@ trait Qwoo_Platform_Package {
         }
         if ( is_array( $q['cashback'] ?? null ) && class_exists( 'Qwoo_Cashback' ) ) {
             update_option( Qwoo_Cashback::OPTION, Qwoo_Cashback::clean( $q['cashback'] ), false );
+        }
+        // Deals point at products and categories, which come in later: kept aside until the import ends (package_deals).
+        if ( ! empty( $q['deals'] ) && is_array( $q['deals'] ) && class_exists( 'Qwoo_Deals' ) ) {
+            update_option( 'qwoo_deals_pending', array_slice( array_values( $q['deals'] ), 0, Qwoo_Deals::MAX_DEALS ), false );
         }
         // Inbox: saved answers, automatic reply, the Help button (alerts keep going to this store's address).
         if ( is_array( $q['inbox'] ?? null ) && class_exists( 'Qwoo_Inbox' ) ) {

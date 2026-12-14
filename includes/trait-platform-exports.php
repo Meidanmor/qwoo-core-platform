@@ -147,7 +147,7 @@ trait Qwoo_Platform_Exports {
                 'product_answers'   => '',
                 'shipping_method'   => html_entity_decode( (string) $o->get_shipping_method(), ENT_QUOTES ),
                 'shipping_cost'     => wc_format_decimal( $o->get_shipping_total(), wc_get_price_decimals() ),
-                'coupons'           => implode( ', ', $o->get_coupon_codes() ),
+                'coupons'           => implode( ', ', class_exists( 'Qwoo_Deals' ) ? Qwoo_Deals::named_codes( $o ) : $o->get_coupon_codes() ),
                 'discount'          => wc_format_decimal( $o->get_discount_total(), wc_get_price_decimals() ),
                 'tax'               => wc_format_decimal( $o->get_total_tax(), wc_get_price_decimals() ),
                 'order_total'       => wc_format_decimal( $o->get_total(), wc_get_price_decimals() ),

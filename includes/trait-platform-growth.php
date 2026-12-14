@@ -127,6 +127,14 @@ trait Qwoo_Platform_Growth {
             case 'gc_update':
             case 'gc_preview':
                 return Qwoo_Gift_Cards::dashboard( $op, $p, 'owner' );
+            /* Deals (Qwoo_Deals): Marketing → Deals. */
+            case 'deals_list':
+            case 'deal_get':
+            case 'deal_check':
+            case 'deal_save':
+            case 'deal_toggle':
+            case 'deal_delete':
+                return Qwoo_Deals::dashboard( $op, $p );
             /* Cashback (Qwoo_Cashback): Marketing → Cashback, and a customer's credit (their page). */
             case 'cb_get':
                 return Qwoo_Cashback::dashboard_state();

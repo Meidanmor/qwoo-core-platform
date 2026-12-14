@@ -3510,6 +3510,8 @@ class Qwoo_Platform_Dashboard {
             'subtotal'     => (float) $o->get_subtotal(),
             'shipping'     => (float) $o->get_shipping_total() + (float) $o->get_shipping_tax(),
             'discount'     => (float) $o->get_discount_total(),
+            // Deals that applied by themselves (Qwoo_Deals): part of the discount above.
+            'deals'        => class_exists( 'Qwoo_Deals' ) ? Qwoo_Deals::for_order( $o ) : [],
             'tax'          => (float) $o->get_total_tax(),
             'payment'      => $o->get_payment_method_title(),
             'paid'         => $paid ? $paid->getTimestamp() : null,

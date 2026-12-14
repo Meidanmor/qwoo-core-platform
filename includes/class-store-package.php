@@ -478,6 +478,8 @@ class Qwoo_Store_Package {
         if ( class_exists( 'Qwoo_Gift_Cards' ) ) $qwoo['giftcard_rules'] = Qwoo_Gift_Cards::rules();
         // Cashback settings (never the customers' balances).
         if ( class_exists( 'Qwoo_Cashback' ) ) $qwoo['cashback'] = Qwoo_Cashback::settings();
+        // Marketing → Deals (never how often they were used). They arrive turned off in the other store.
+        if ( class_exists( 'Qwoo_Deals' ) && Qwoo_Deals::export() ) $qwoo['deals'] = Qwoo_Deals::export();
         // Settings → Subscriptions (never the shoppers' subscriptions or saved cards).
         if ( class_exists( 'Qwoo_Subscriptions' ) ) $qwoo['subscriptions'] = Qwoo_Subscriptions::settings();
         // Settings → Cookie banner: look, texts and rules only (never tracking codes).

@@ -304,7 +304,7 @@ class Qwoo_Email_Render {
         $order = $ctx['order'] ?? null;
         switch ( $d['showIf'] ?? '' ) {
             case 'coupon':
-                return $order && $order->get_coupon_codes();
+                return $order && ( class_exists( 'Qwoo_Deals' ) ? Qwoo_Deals::real_codes( $order->get_coupon_codes() ) : $order->get_coupon_codes() );
             case 'paid':
                 return $order && $order->is_paid();
             case 'shipping':

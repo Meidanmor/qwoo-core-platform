@@ -129,6 +129,8 @@ require_once QWOO_PATH . 'includes/class-model-3d.php';
 require_once QWOO_PATH . 'includes/class-courses.php';
 // Subscriptions for any product (2026-12-12): plans per product / variation, renewals as orders, pay links.
 require_once QWOO_PATH . 'includes/class-subscriptions.php';
+// Deals (2026-12-14): price rules that apply in the cart by themselves (buy X get Y, steps, bundles, spend and get, free shipping).
+require_once QWOO_PATH . 'includes/class-deals.php';
 require_once QWOO_PATH . 'includes/class-zero-price.php';
 require_once QWOO_PATH . 'includes/class-sample-products.php';
 require_once QWOO_PATH . 'includes/class-shop-mode.php';
