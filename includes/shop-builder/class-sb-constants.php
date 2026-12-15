@@ -3023,6 +3023,10 @@ abstract class Shop_Builder_Constants {
                                     'show_if' => [ 'scroll_play' => true ],
                                     'options' => [ 'contain' => 'The whole video', 'cover' => 'Fill the screen (cropped)' ],
                                     'help' => 'On phones a wide video is a thin strip: "Fill the screen" crops it to the whole screen.' ],
+                            // 2026-12-15 (owner via Marketing, ByLee praline): one MP4, colours over black on top, the mask right below (aura alpha-video.js).
+                            'video_alpha'    => [ 'type' => 'toggle', 'label' => 'The Video Has A Transparent Background', 'tab' => 'content', 'default' => false,
+                                    'show_if' => [ 'scroll_play' => true ],
+                                    'help' => 'The section\'s background shows behind it. Only for a video prepared for this: the picture on top and its black and white mask right below, in one MP4. Add a transparent Cover Image: it shows until the video loads.' ],
                             'captions'       => [ 'type' => 'repeater', 'label' => 'Texts Along The Video', 'tab' => 'content', 'max_items' => 8,
                                     'show_if' => [ 'scroll_play' => true ], 'title_field' => 'title', 'item_label' => 'Text', 'add_label' => '+ Add Text',
                                     'help' => 'Each text shows in turn, for an equal part of the scroll.',
