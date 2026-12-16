@@ -81,6 +81,7 @@ trait SB_Platform {
                 'fonts'            => [
                     'builtin'    => Qwoo_Brand_Fonts::BUILTIN,
                     'families'   => Qwoo_Brand_Fonts::families(),
+                    'any'        => true, // any other Google font by name too (found by search)
                     'max_custom' => Qwoo_Brand_Fonts::MAX_CUSTOM,
                 ],
                 'icon_sets'        => self::ICON_SETS,

@@ -256,7 +256,7 @@ class Qwoo_Platform_Dashboard {
     const MAX_FILE_BYTES  = 20971520; // 20 MB: documents, archives, audio (GIFs: MAX_IMAGE_BYTES)
 
     /** Shipping methods the dashboard can add and edit. */
-    const SHIPPING_METHODS = [ 'flat_rate', 'free_shipping', 'local_pickup', 'qwoo_hfd_pickup' ];
+    const SHIPPING_METHODS = [ 'flat_rate', 'free_shipping', 'local_pickup', 'qwoo_hfd_pickup', 'qwoo_post_pickup' ];
 
     /** Order statuses the owner can move an order to, from each status. */
     const ORDER_MOVES = [
@@ -3043,7 +3043,7 @@ class Qwoo_Platform_Dashboard {
         if ( $settings['title'] === '' ) {
             return self::bad( 'Give the method a name customers will see, like "Standard delivery".' );
         }
-        if ( $type === 'flat_rate' || $type === 'local_pickup' || $type === 'qwoo_hfd_pickup' ) {
+        if ( $type === 'flat_rate' || $type === 'local_pickup' || isset( Qwoo_Couriers::METHODS[ $type ] ) ) {
             $cost = self::price( $params['cost'] ?? '' );
             if ( $cost === null ) {
                 return self::bad( 'The cost must be a number, like 25 or 9.90.' );

@@ -27,7 +27,7 @@ class Qwoo_Cart_Extras {
      * Shipping rules the dashboard adds to WooCommerce's methods (Settings → Shipping):
      *   qwoo_free_from (Flat rate, Local pickup)  the method costs nothing once
      *     the cart, after discounts, reaches this amount.
-     *   qwoo_member_pct / qwoo_member_min (Flat rate, Local pickup, HFD pickup)
+     *   qwoo_member_pct / qwoo_member_min (Flat rate, Local pickup, the pickup point methods)
      *     signed-in shoppers pay pct % less once the cart, after discounts,
      *     reaches min (0 = any cart). Visitors see the normal price, and the rate
      *     carries qwoo_member_price (smallest currency unit) for a short note.
@@ -55,7 +55,7 @@ class Qwoo_Cart_Extras {
                 $address = trim( (string) self::method_option( $type, $rate->get_instance_id(), 'qwoo_pickup_address' ) );
                 if ( $address !== '' ) $rate->add_meta_data( 'qwoo_pickup_address', $address );
             }
-            if ( $type === 'flat_rate' || $type === 'local_pickup' || $type === 'qwoo_hfd_pickup' ) {
+            if ( $type === 'flat_rate' || $type === 'local_pickup' || isset( Qwoo_Couriers::METHODS[ $type ] ) ) {
                 $from = (float) wc_format_decimal( self::method_option( $type, $rate->get_instance_id(), 'qwoo_free_from' ) );
                 if ( $from > 0 ) {
                     if ( $total === null ) $total = self::cart_amount( false, $package );

@@ -11,9 +11,12 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  *   custom    the owner's own named fonts ({ id cf_…, name, family }), for
  *             items that should look different (a block's "Font" picks one)
  *
- * Stored in shop_builder_options['branding']['fonts']. Fonts come from a
- * hand-picked list of Google Fonts (includes/fonts/catalog.json, built by
- * the dashboard's scripts/font-catalog.mjs). Publishing downloads the files
+ * Stored in shop_builder_options['branding']['fonts']. Fonts come from
+ * Google Fonts: a list of about 150 with their files (includes/fonts/
+ * catalog.json, every Hebrew one included), and every other one by name
+ * (includes/fonts/index.json; its files are looked up once, when used:
+ * entry()). Both are built by the dashboard's scripts/font-catalog.mjs.
+ * Publishing downloads the files
  * once (uploads/qwoo-fonts/) and serves them from the storefront itself
  * (/brand-fonts/…): visitors never contact Google.
  *
@@ -42,6 +45,18 @@ class Qwoo_Brand_Fonts {
     const HEBREW_FALLBACK = [ 'serif' => 'Frank Ruhl Libre', 'default' => 'Heebo' ];
 
     private static $catalog = null;
+    private static $index   = null;
+
+    /** index.json's kind letters: [ the picker's kind, the CSS generic family ]. */
+    const INDEX_KINDS = [
+        's' => [ 'sans', 'sans-serif' ],
+        'r' => [ 'serif', 'serif' ],
+        'd' => [ 'display', 'sans-serif' ],
+        'h' => [ 'script', 'cursive' ],
+        'm' => [ 'sans', 'monospace' ],
+    ];
+    // Google answers woff2 files with letter ranges only to a current browser.
+    const CSS_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 
     /** { family: { kind, generic, hebrew, weights, faces: [ { s, w, u, r } ] } } */
     public static function catalog() {
@@ -53,13 +68,72 @@ class Qwoo_Brand_Fonts {
         return self::$catalog;
     }
 
-    /** The font names the dashboard may offer (it has its own copy of the list). */
+    /** Every other Google font with Latin letters: { family: [ kind letter, weights ] }. None has Hebrew. */
+    public static function index() {
+        if ( self::$index === null ) {
+            $raw         = @file_get_contents( __DIR__ . '/fonts/index.json' );
+            $json        = $raw ? json_decode( $raw, true ) : null;
+            self::$index = is_array( $json ) ? $json : [];
+        }
+        return self::$index;
+    }
+
+    /**
+     * A font as the catalog has it. One from index.json gets its files from
+     * Google once, kept for the next publish; without an answer its faces
+     * are empty (and it's asked again next time). null: no such font.
+     */
+    public static function entry( $family ) {
+        if ( ! self::known( $family ) ) return null;
+        $catalog = self::catalog();
+        if ( isset( $catalog[ $family ] ) ) return $catalog[ $family ];
+
+        [ $letter, $spec ] = self::index()[ $family ];
+        [ $kind, $generic ] = self::INDEX_KINDS[ $letter ] ?? self::INDEX_KINDS['s'];
+        $meta = [ 'kind' => $kind, 'generic' => $generic, 'hebrew' => false, 'weights' => [], 'faces' => [] ];
+
+        $key   = 'qwoo_font_' . md5( $family . '|' . $spec );
+        $faces = get_option( $key );
+        if ( ! is_array( $faces ) || ! $faces ) {
+            $response = wp_safe_remote_get( self::css_url( $family, $spec ), [ 'timeout' => 15, 'user-agent' => self::CSS_AGENT, 'limit_response_size' => 524288 ] );
+            $faces    = ! is_wp_error( $response ) && wp_remote_retrieve_response_code( $response ) === 200 ? self::parse_css( wp_remote_retrieve_body( $response ) ) : [];
+            if ( ! $faces ) {
+                error_log( "Qwoo: the files of the font {$family} could not be looked up." );
+                return $meta;
+            }
+            update_option( $key, $faces, false );
+        }
+        $meta['faces']   = $faces;
+        $meta['weights'] = array_values( array_unique( array_column( $faces, 'w' ) ) );
+        return $meta;
+    }
+
+    /** Google's stylesheet address for a font ($spec: "300..800" or "400;700"). */
+    public static function css_url( $family, $spec ) {
+        return 'https://fonts.googleapis.com/css2?family=' . str_replace( ' ', '+', $family ) . ':wght@' . $spec . '&display=swap';
+    }
+
+    /** The Latin files of a Google stylesheet, in the catalog's shape. */
+    private static function parse_css( $css ) {
+        $faces = [];
+        if ( ! preg_match_all( '#/\*\s*([a-z-]+)\s*\*/\s*@font-face\s*\{([^}]*)\}#', (string) $css, $blocks, PREG_SET_ORDER ) ) return $faces;
+        foreach ( $blocks as [ , $subset, $body ] ) {
+            if ( ! in_array( $subset, [ 'latin', 'latin-ext' ], true ) ) continue;
+            if ( ! preg_match( '#font-weight:\s*(\d{3}(?: \d{3})?)\s*;#', $body, $w )
+                || ! preg_match( '#url\((https://fonts\.gstatic\.com/[A-Za-z0-9/._-]+\.woff2)\)#', $body, $u )
+                || ! preg_match( '#unicode-range:\s*([U+0-9A-Fa-f?, -]+)#', $body, $r ) ) continue;
+            $faces[] = [ 's' => $subset, 'w' => $w[1], 'u' => $u[1], 'r' => trim( $r[1] ) ];
+        }
+        return $faces;
+    }
+
+    /** The font names the dashboard offers before a search (it has its own copy of the list). */
     public static function families() {
         return array_keys( self::catalog() );
     }
 
-    private static function known( $family ) {
-        return is_string( $family ) && $family !== '' && isset( self::catalog()[ $family ] );
+    public static function known( $family ) {
+        return is_string( $family ) && $family !== '' && ( isset( self::catalog()[ $family ] ) || isset( self::index()[ $family ] ) );
     }
 
     /** The saved settings, complete. */
@@ -109,7 +183,6 @@ class Qwoo_Brand_Fonts {
      */
     public static function stage( &$batch, array $fonts, array &$path_to_label, $label ) {
         $fonts   = self::sanitize( $fonts );
-        $catalog = self::catalog();
         $hebrew  = self::needs_hebrew();
 
         $vars = [];
@@ -122,8 +195,9 @@ class Qwoo_Brand_Fonts {
 
         // Each font used, and the Hebrew letters for those without them.
         $families = [];
+        $entries  = [];
         foreach ( array_unique( array_filter( $vars ) ) as $family ) {
-            $meta     = $catalog[ $family ];
+            $meta     = $entries[ $family ] = self::entry( $family );
             $fallback = null;
             if ( $hebrew && empty( $meta['hebrew'] ) ) {
                 $fallback = $meta['generic'] === 'serif' ? self::HEBREW_FALLBACK['serif'] : self::HEBREW_FALLBACK['default'];
@@ -142,7 +216,7 @@ class Qwoo_Brand_Fonts {
         $faces = [];
         $kept  = [];
         foreach ( $wanted as $family => $subsets ) {
-            foreach ( (array) ( $catalog[ $family ]['faces'] ?? [] ) as $face ) {
+            foreach ( (array) ( ( $entries[ $family ] ?? self::entry( $family ) )['faces'] ?? [] ) as $face ) {
                 if ( ! in_array( $face['s'], $subsets, true ) ) continue;
                 $bytes = self::file( (string) $face['u'] );
                 if ( $bytes === null ) {

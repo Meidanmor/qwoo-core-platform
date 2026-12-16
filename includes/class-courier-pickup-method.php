@@ -6,19 +6,28 @@ if ( class_exists( 'Qwoo_HFD_Pickup_Method' ) || ! class_exists( 'WC_Shipping_Me
 }
 
 /**
- * "Pickup point (HFD)": the owner adds it to a shipping zone like the other
- * methods (Settings → Shipping). At checkout the shopper picks one of HFD's
- * ePost points in their city (Qwoo_Couriers::checkout_point checks it); the
- * point goes to HFD as pudoCodeDestination when the order is sent.
- * Offered only while HFD is connected (Settings → Couriers).
+ * "Pickup point (HFD)" and "Pickup point (Israel Post)": the owner adds it to a shipping zone like the other
+ * methods (Settings → Shipping). At checkout the shopper picks one of that
+ * company's points in their city (Qwoo_Couriers::checkout_point checks it);
+ * the point goes to it when the order is sent (HFD: pudoCodeDestination,
+ * Israel Post: n_code). Offered only while the company is connected
+ * (Settings → Couriers).
  */
 class Qwoo_HFD_Pickup_Method extends WC_Shipping_Method {
 
+    const METHOD = Qwoo_Couriers::METHOD;
+
+    protected function names() {
+        return [
+            Qwoo_Couriers::l( 'Pickup point (HFD)', 'נקודת איסוף (HFD)' ),
+            Qwoo_Couriers::l( 'Customers choose an HFD ePost pickup point at checkout.', 'הלקוחות בוחרים נקודת איסוף של HFD בקופה.' ),
+        ];
+    }
+
     public function __construct( $instance_id = 0 ) {
-        $this->id                 = Qwoo_Couriers::METHOD;
+        $this->id                 = static::METHOD;
         $this->instance_id        = absint( $instance_id );
-        $this->method_title       = Qwoo_Couriers::l( 'Pickup point (HFD)', 'נקודת איסוף (HFD)' );
-        $this->method_description = Qwoo_Couriers::l( 'Customers choose an HFD ePost pickup point at checkout.', 'הלקוחות בוחרים נקודת איסוף של HFD בקופה.' );
+        [ $this->method_title, $this->method_description ] = $this->names();
         $this->supports           = [ 'shipping-zones', 'instance-settings', 'instance-settings-modal' ];
         $this->instance_form_fields = [
             'title' => [
@@ -37,7 +46,7 @@ class Qwoo_HFD_Pickup_Method extends WC_Shipping_Method {
     }
 
     public function is_available( $package ) {
-        return Qwoo_Couriers::connected( 'hfd' ) && parent::is_available( $package );
+        return Qwoo_Couriers::connected( Qwoo_Couriers::METHODS[ static::METHOD ] ) && parent::is_available( $package );
     }
 
     public function calculate_shipping( $package = [] ) {
@@ -49,5 +58,17 @@ class Qwoo_HFD_Pickup_Method extends WC_Shipping_Method {
             'cost'    => $cost,
             'package' => $package,
         ] );
+    }
+}
+
+class Qwoo_Post_Pickup_Method extends Qwoo_HFD_Pickup_Method {
+
+    const METHOD = Qwoo_Couriers::POST_METHOD;
+
+    protected function names() {
+        return [
+            Qwoo_Couriers::l( 'Pickup point (Israel Post)', 'נקודת איסוף (דואר ישראל)' ),
+            Qwoo_Couriers::l( 'Customers choose an Israel Post pickup point at checkout.', 'הלקוחות בוחרים נקודת איסוף של דואר ישראל בקופה.' ),
+        ];
     }
 }

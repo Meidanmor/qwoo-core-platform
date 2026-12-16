@@ -117,6 +117,7 @@ require_once QWOO_PATH . 'includes/class-paypal.php';
 require_once QWOO_PATH . 'includes/class-couriers.php';
 require_once QWOO_PATH . 'includes/class-courier-hfd.php';
 require_once QWOO_PATH . 'includes/class-courier-lionwheel.php';
+require_once QWOO_PATH . 'includes/class-courier-israel-post.php';
 require_once QWOO_PATH . 'includes/trait-platform-couriers.php';
 require_once QWOO_PATH . 'includes/trait-platform-coupons.php';
 require_once QWOO_PATH . 'includes/trait-platform-attributes.php';

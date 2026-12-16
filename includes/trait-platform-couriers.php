@@ -15,7 +15,7 @@ trait Qwoo_Platform_Couriers {
         return Qwoo_Couriers::dashboard_state();
     }
 
-    /** { courier, token|key, client|name } or { defaults: {…} }. */
+    /** { courier, token|key, client|name|contract + sender } or { defaults: {…} }. */
     private static function action_couriers_save( array $params ) {
         return self::couriers_answer( Qwoo_Couriers::save( $params ) );
     }
@@ -43,7 +43,7 @@ trait Qwoo_Platform_Couriers {
         $ids = self::courier_ids( $params );
         if ( ! $ids ) return self::bad( 'Choose the orders to send.' );
         $opt = [
-            'courier'  => in_array( $params['courier'] ?? '', [ 'hfd', 'lionwheel' ], true ) ? $params['courier'] : '',
+            'courier'  => isset( Qwoo_Couriers::SERVICES[ (string) ( $params['courier'] ?? '' ) ] ) ? (string) $params['courier'] : '',
             'service'  => in_array( $params['service'] ?? '', [ 'door', 'pickup', 'collect' ], true ) ? $params['service'] : '',
         ];
         if ( isset( $params['packages'] ) && $params['packages'] !== '' ) $opt['packages'] = (int) $params['packages'];

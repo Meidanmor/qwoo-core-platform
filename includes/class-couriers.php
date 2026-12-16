@@ -4,8 +4,8 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 
 /**
- * Couriers: the owner connects their own HFD or Lionwheel account (Settings →
- * Couriers in the dashboard) and sends orders to it from the order page or
+ * Couriers: the owner connects their own HFD, Lionwheel or Israel Post
+ * account (Settings → Couriers in the dashboard) and sends orders to it from the order page or
  * the orders list. Any other company: a tracking number + link typed by hand.
  *
  * Keys: option qwoo_couriers, the HFD token and the Lionwheel key encrypted
@@ -19,16 +19,18 @@ use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
  *                          Lionwheel company name, or what the owner typed)
  *   _qwoo_tracking_number  the shipment / tracking number
  *   _qwoo_tracking_url     the tracking page (https)
- *   _qwoo_shipment         { courier: hfd|lionwheel|manual, id, number, rand,
+ *   _qwoo_shipment         { courier: hfd|lionwheel|israelpost|manual, id, number, rand,
  *                          service, packages, cod, created, status, label, checked }
- *   _qwoo_pickup_point     { id, name, address } chosen at checkout (HFD ePost)
+ *   _qwoo_pickup_point     { id, name, address, courier } chosen at checkout
+ *                          (no courier: an older order, HFD ePost)
  *   _qwoo_lw_task          Lionwheel's task id (the webhook finds the order by it)
  *
  * After a shipment is opened: action qwoo_order_shipped( WC_Order, array $shipment )
  * (webhook event order.shipped, automation trigger order_shipped).
  *
- * Not tried against HFD or Lionwheel (no test account yet): built from HFD's
- * WordPress plugin and Lionwheel's public docs (github.com/lionwheel/api).
+ * Not tried against any of them (no test account yet): built from HFD's
+ * WordPress plugin, Lionwheel's public docs (github.com/lionwheel/api) and
+ * Datalogics' docs for Israel Post (israel-post.datalogics.co.il).
  */
 class Qwoo_Couriers {
 
@@ -41,16 +43,23 @@ class Qwoo_Couriers {
     const META_POINT    = '_qwoo_pickup_point';
     const META_LW_TASK  = '_qwoo_lw_task';
 
-    const METHOD = 'qwoo_hfd_pickup';
+    /** The pickup point shipping methods, and whose points each one offers. */
+    const METHOD      = 'qwoo_hfd_pickup';
+    const POST_METHOD = 'qwoo_post_pickup';
+    const METHODS     = [ self::METHOD => 'hfd', self::POST_METHOD => 'israelpost' ];
 
     /** How many orders one call sends or prints (the dashboard sends batches). */
     const BATCH = 10;
 
     /** Ways to send, per courier. */
     const SERVICES = [
-        'hfd'       => [ 'door', 'pickup', 'collect' ],
-        'lionwheel' => [ 'door' ],
+        'hfd'        => [ 'door', 'pickup', 'collect' ],
+        'lionwheel'  => [ 'door' ],
+        'israelpost' => [ 'door', 'pickup' ],
     ];
+
+    /** Couriers that take one package a shipment, and no money on delivery. */
+    const SIMPLE = [ 'israelpost' ];
 
     /** Lionwheel task statuses → ours. */
     const LW_STATUS = [ 0 => 'created', 1 => 'assigned', 2 => 'on_the_way', 3 => 'delivered', 4 => 'cancelled', 8 => 'failed' ];
@@ -120,6 +129,7 @@ class Qwoo_Couriers {
         $saved = is_array( $saved ) ? $saved : [];
         $hfd   = is_array( $saved['hfd'] ?? null ) ? $saved['hfd'] : [];
         $lw    = is_array( $saved['lionwheel'] ?? null ) ? $saved['lionwheel'] : [];
+        $post  = is_array( $saved['israelpost'] ?? null ) ? $saved['israelpost'] : [];
         $out   = [
             'hfd'       => [
                 'token'   => self::decrypt( (string) ( $hfd['token'] ?? '' ) ),
@@ -132,7 +142,13 @@ class Qwoo_Couriers {
                 'hook'    => preg_match( '/^[A-Za-z0-9]{40}$/', (string) ( $lw['hook'] ?? '' ) ) ? (string) $lw['hook'] : '',
                 'checked' => (int) ( $lw['checked'] ?? 0 ),
             ],
-            'default'   => in_array( $saved['default'] ?? '', [ 'hfd', 'lionwheel' ], true ) ? $saved['default'] : '',
+            'israelpost' => [
+                'token'    => self::decrypt( (string) ( $post['token'] ?? '' ) ),
+                'contract' => preg_match( '/^[A-Za-z0-9]{4}$/', (string) ( $post['contract'] ?? '' ) ) ? (string) $post['contract'] : '',
+                'sender'   => self::sender( $post['sender'] ?? [] ),
+                'checked'  => (int) ( $post['checked'] ?? 0 ),
+            ],
+            'default'   => isset( self::SERVICES[ (string) ( $saved['default'] ?? '' ) ] ) ? $saved['default'] : '',
             'service'   => in_array( $saved['service'] ?? '', [ 'door', 'pickup', 'collect' ], true ) ? $saved['service'] : 'door',
             'packages'  => max( 1, min( 20, (int) ( $saved['packages'] ?? 1 ) ) ),
             'complete'  => ! array_key_exists( 'complete', $saved ) || ! empty( $saved['complete'] ),
@@ -140,21 +156,43 @@ class Qwoo_Couriers {
         ];
         // A default that isn't connected: the first one that is.
         if ( $out['default'] === '' || ! self::connected( $out['default'], $out ) ) {
-            $out['default'] = self::connected( 'hfd', $out ) ? 'hfd' : ( self::connected( 'lionwheel', $out ) ? 'lionwheel' : '' );
+            $out['default'] = '';
+            foreach ( array_keys( self::SERVICES ) as $c ) {
+                if ( self::connected( $c, $out ) ) { $out['default'] = $c; break; }
+            }
         }
         return $out;
+    }
+
+    /** Who sends (Israel Post prints it on the label): { name, city, street, house, phone, email }. */
+    private static function sender( $in ) {
+        $in  = is_array( $in ) ? $in : [];
+        $out = [];
+        foreach ( [ 'name' => 60, 'city' => 60, 'street' => 80, 'house' => 10, 'phone' => 30 ] as $k => $max ) {
+            $out[ $k ] = isset( $in[ $k ] ) && is_scalar( $in[ $k ] ) ? self::clean( $in[ $k ], $max ) : '';
+        }
+        $out['email'] = isset( $in['email'] ) && is_scalar( $in['email'] ) ? sanitize_email( (string) $in['email'] ) : '';
+        return $out;
+    }
+
+    /** What we know about the business already, for a first connection. */
+    private static function sender_suggestion() {
+        $at = self::split_street( (string) get_option( 'woocommerce_store_address', '' ) );
+        return self::sender( [ 'name' => get_option( 'blogname', '' ), 'city' => get_option( 'woocommerce_store_city', '' ), 'street' => $at['street'], 'house' => $at['number'] ] );
     }
 
     public static function connected( $courier, $s = null ) {
         $s = $s ?: self::settings();
         if ( $courier === 'hfd' ) return $s['hfd']['token'] !== '' && $s['hfd']['client'] !== '';
         if ( $courier === 'lionwheel' ) return $s['lionwheel']['key'] !== '';
+        if ( $courier === 'israelpost' ) return $s['israelpost']['token'] !== '' && $s['israelpost']['contract'] !== '';
         return false;
     }
 
     /** The name shoppers see for a courier. */
     public static function name( $courier, $s = null ) {
         if ( $courier === 'hfd' ) return 'HFD';
+        if ( $courier === 'israelpost' ) return self::l( 'Israel Post', 'דואר ישראל' );
         if ( $courier === 'lionwheel' ) {
             $s = $s ?: self::settings();
             return $s['lionwheel']['name'] !== '' ? $s['lionwheel']['name'] : 'Lionwheel';
@@ -201,6 +239,15 @@ class Qwoo_Couriers {
                     'webhook'   => self::connected( 'lionwheel', $s ) ? self::webhook_url( $s['lionwheel']['hook'] ) : '',
                     'services'  => self::SERVICES['lionwheel'],
                 ],
+                'israelpost' => [
+                    'connected'     => self::connected( 'israelpost', $s ),
+                    'contract'      => $s['israelpost']['contract'],
+                    'token'         => self::hint( $s['israelpost']['token'] ),
+                    'sender'        => self::connected( 'israelpost', $s ) ? $s['israelpost']['sender'] : self::sender_suggestion(),
+                    'checked'       => $s['israelpost']['checked'] ?: null,
+                    'services'      => self::SERVICES['israelpost'],
+                    'pickup_method' => self::has_pickup_method( self::POST_METHOD ),
+                ],
             ],
             'default'     => $s['default'],
             'defaults'    => [ 'service' => $s['service'], 'packages' => $s['packages'], 'complete' => $s['complete'], 'note' => $s['note'] ],
@@ -213,8 +260,8 @@ class Qwoo_Couriers {
     public static function available( $s = null ) {
         $s   = $s ?: self::settings();
         $out = [];
-        foreach ( [ 'hfd', 'lionwheel' ] as $c ) {
-            if ( self::connected( $c, $s ) ) $out[] = [ 'key' => $c, 'name' => self::name( $c, $s ), 'services' => self::SERVICES[ $c ] ];
+        foreach ( array_keys( self::SERVICES ) as $c ) {
+            if ( self::connected( $c, $s ) ) $out[] = [ 'key' => $c, 'name' => self::name( $c, $s ), 'services' => self::SERVICES[ $c ], 'simple' => in_array( $c, self::SIMPLE, true ) ];
         }
         return $out;
     }
@@ -223,6 +270,7 @@ class Qwoo_Couriers {
      * Saves what the dashboard sent:
      *   { courier: hfd, token?, client }           connect / change HFD (checked with HFD first)
      *   { courier: lionwheel, key?, name }         connect / change Lionwheel (checked first)
+     *   { courier: israelpost, token?, contract, sender: { name, city, street, house, phone, email } }
      *   { defaults: { default, service, packages, complete, note } }
      * An empty token / key keeps the saved one. Returns the state or a WP_Error.
      */
@@ -231,7 +279,7 @@ class Qwoo_Couriers {
             $d   = $in['defaults'];
             $raw = self::raw();
             if ( isset( $d['default'] ) ) {
-                $raw['default'] = in_array( $d['default'], [ 'hfd', 'lionwheel' ], true ) ? $d['default'] : '';
+                $raw['default'] = isset( self::SERVICES[ (string) $d['default'] ] ) ? (string) $d['default'] : '';
             }
             if ( isset( $d['service'] ) ) {
                 if ( ! in_array( $d['service'], [ 'door', 'pickup', 'collect' ], true ) ) return new WP_Error( 'service', 'Choose how orders are sent.' );
@@ -285,6 +333,25 @@ class Qwoo_Couriers {
             self::write( $raw );
             return self::dashboard_state();
         }
+
+        if ( $courier === 'israelpost' ) {
+            $contract = preg_replace( '/\s/', '', (string) ( $in['contract'] ?? $s['israelpost']['contract'] ) );
+            if ( ! preg_match( '/^[A-Za-z0-9]{4}$/', $contract ) ) return new WP_Error( 'contract', 'The Israel Post contract number has exactly 4 characters.' );
+            $token = trim( (string) ( $in['token'] ?? '' ) );
+            if ( $token === '' ) $token = $s['israelpost']['token'];
+            if ( $token === '' ) return new WP_Error( 'token', 'Paste the token you got from Datalogics.' );
+            if ( strlen( $token ) > 2000 || ! preg_match( '/^[\x21-\x7e]+$/', $token ) ) return new WP_Error( 'token', 'That token doesn\'t look right. Copy it again from Datalogics.' );
+            $sender = self::sender( $in['sender'] ?? $s['israelpost']['sender'] );
+            foreach ( [ 'name', 'city', 'street', 'house', 'phone' ] as $k ) {
+                if ( $sender[ $k ] === '' ) return new WP_Error( 'sender', 'Fill in the sender details: business name, city, street, house number and phone.' );
+            }
+            $check = Qwoo_Courier_Israel_Post::check( $token );
+            if ( is_wp_error( $check ) ) return $check;
+            $raw['israelpost'] = [ 'token' => self::encrypt( $token ), 'contract' => $contract, 'sender' => $sender, 'checked' => time() ];
+            if ( empty( $raw['default'] ) ) $raw['default'] = 'israelpost';
+            self::write( $raw );
+            return self::dashboard_state();
+        }
         return new WP_Error( 'courier', 'Choose a courier.' );
     }
 
@@ -300,7 +367,9 @@ class Qwoo_Couriers {
         $courier = (string) ( $in['courier'] ?? '' );
         $s       = self::settings();
         if ( ! self::connected( $courier, $s ) ) return new WP_Error( 'courier', 'This courier isn\'t connected.' );
-        $check = $courier === 'hfd' ? Qwoo_Courier_HFD::check( $s['hfd']['token'], $s['hfd']['client'] ) : Qwoo_Courier_Lionwheel::check( $s['lionwheel']['key'] );
+        if ( $courier === 'hfd' ) $check = Qwoo_Courier_HFD::check( $s['hfd']['token'], $s['hfd']['client'] );
+        elseif ( $courier === 'israelpost' ) $check = Qwoo_Courier_Israel_Post::check( $s['israelpost']['token'] );
+        else $check = Qwoo_Courier_Lionwheel::check( $s['lionwheel']['key'] );
         if ( is_wp_error( $check ) ) return $check;
         $raw = self::raw();
         if ( isset( $raw[ $courier ] ) && is_array( $raw[ $courier ] ) ) {
@@ -313,12 +382,13 @@ class Qwoo_Couriers {
     /** Forgets a courier's keys (shipments already opened stay on their orders). A new webhook address next time. */
     public static function disconnect( array $in ) {
         $courier = (string) ( $in['courier'] ?? '' );
-        if ( ! in_array( $courier, [ 'hfd', 'lionwheel' ], true ) ) return new WP_Error( 'courier', 'Choose a courier.' );
+        if ( ! isset( self::SERVICES[ $courier ] ) ) return new WP_Error( 'courier', 'Choose a courier.' );
         $raw = self::raw();
         unset( $raw[ $courier ] );
         if ( ( $raw['default'] ?? '' ) === $courier ) unset( $raw['default'] );
         self::write( $raw );
         if ( $courier === 'hfd' ) self::forget_points();
+        if ( $courier === 'israelpost' ) Qwoo_Courier_Israel_Post::forget_points();
         return self::dashboard_state();
     }
 
@@ -414,7 +484,18 @@ class Qwoo_Couriers {
     /** The order's pickup point (chosen at checkout), or null. */
     public static function pickup_point( WC_Order $o ) {
         $p = $o->get_meta( self::META_POINT );
-        return is_array( $p ) && ! empty( $p['id'] ) ? [ 'id' => (string) $p['id'], 'name' => (string) ( $p['name'] ?? '' ), 'address' => (string) ( $p['address'] ?? '' ) ] : null;
+        return is_array( $p ) && ! empty( $p['id'] ) ? [ 'id' => (string) $p['id'], 'name' => (string) ( $p['name'] ?? '' ), 'address' => (string) ( $p['address'] ?? '' ), 'courier' => isset( self::SERVICES[ (string) ( $p['courier'] ?? '' ) ] ) ? (string) $p['courier'] : 'hfd' ] : null;
+    }
+
+    /** Where an order goes when nobody chose: the courier of its pickup point, else the default one. */
+    private static function courier_for( $point, array $s ) {
+        return $point && self::connected( $point['courier'], $s ) ? $point['courier'] : $s['default'];
+    }
+
+    /** Whether we can print this shipment's label (Israel Post: only when its answer had one). */
+    private static function has_label( $ship ) {
+        if ( ! $ship || ! isset( self::SERVICES[ $ship['courier'] ] ) || ( $ship['status'] ?? '' ) === 'cancelled' ) return false;
+        return $ship['courier'] !== 'israelpost' || ! empty( $ship['label'] );
     }
 
     /** What the shopper sees: { number, url, courier } or null. */
@@ -439,7 +520,7 @@ class Qwoo_Couriers {
             'url'     => $t['url'] ?? '',
             'status'  => $s['status'] ?? 'created',
             'kind'    => $s['courier'] ?? 'manual',
-            'label'   => $s && in_array( $s['courier'], [ 'hfd', 'lionwheel' ], true ) && ( $s['status'] ?? '' ) !== 'cancelled',
+            'label'   => self::has_label( $s ),
         ];
     }
 
@@ -465,14 +546,14 @@ class Qwoo_Couriers {
                 'cod'      => (float) ( $ship['cod'] ?? 0 ),
                 'created'  => (int) ( $ship['created'] ?? 0 ) ?: null,
                 'status'   => (string) ( $ship['status'] ?? 'created' ),
-                'label'    => $ship['courier'] !== 'manual' && ( $ship['status'] ?? '' ) !== 'cancelled',
+                'label'    => self::has_label( $ship ),
                 'cancel'   => $ship['courier'] !== 'manual' && ! in_array( $ship['status'] ?? '', [ 'cancelled', 'delivered' ], true ),
             ] : null,
             'tracking' => self::tracking( $o ),
             'point'    => $point,
             'ship'     => [
                 'couriers' => self::available( $s ),
-                'default'  => $s['default'],
+                'default'  => self::courier_for( $point, $s ),
                 'service'  => $point ? 'pickup' : ( $s['service'] === 'pickup' ? 'door' : $s['service'] ),
                 'packages' => $s['packages'],
                 'cod'      => round( max( 0, $cod ), 2 ),
@@ -489,7 +570,8 @@ class Qwoo_Couriers {
      */
     public static function ship( WC_Order $o, array $opt ) {
         $s       = self::settings();
-        $courier = (string) ( $opt['courier'] ?? '' ) ?: $s['default'];
+        $point   = self::pickup_point( $o );
+        $courier = (string) ( $opt['courier'] ?? '' ) ?: self::courier_for( $point, $s );
         if ( ! self::connected( $courier, $s ) ) {
             return new WP_Error( 'courier', 'Connect a courier first (Settings → Couriers).' );
         }
@@ -499,7 +581,6 @@ class Qwoo_Couriers {
         if ( in_array( $o->get_status(), [ 'cancelled', 'refunded', 'failed', 'pending', 'checkout-draft' ], true ) ) {
             return new WP_Error( 'status', 'Only paid orders (processing, on hold or completed) can be sent.' );
         }
-        $point   = self::pickup_point( $o );
         $service = (string) ( $opt['service'] ?? '' );
         if ( $service === '' ) $service = $point ? 'pickup' : ( $s['service'] === 'pickup' ? 'door' : $s['service'] );
         if ( ! in_array( $service, self::SERVICES[ $courier ], true ) ) {
@@ -507,6 +588,9 @@ class Qwoo_Couriers {
         }
         if ( $service === 'pickup' && ! $point ) {
             return new WP_Error( 'point', 'This order has no pickup point. Send it to the door instead.' );
+        }
+        if ( $service === 'pickup' && $point['courier'] !== $courier ) {
+            return new WP_Error( 'point', 'The customer chose a pickup point of another courier company. Choose that company, or send the order to the door.' );
         }
         $packages = (int) ( $opt['packages'] ?? $s['packages'] );
         if ( $packages < 1 || $packages > 20 ) return new WP_Error( 'packages', 'Packages must be between 1 and 20.' );
@@ -517,6 +601,10 @@ class Qwoo_Couriers {
             return new WP_Error( 'cod', 'The amount to collect must be a number, like 120.' );
         }
         $cod = round( (float) $cod, 2 );
+        if ( in_array( $courier, self::SIMPLE, true ) ) {
+            $packages = 1;
+            if ( $cod > 0 ) return new WP_Error( 'cod', 'This order is cash on delivery, and Israel Post can\'t collect money through Openly. Send it with another company, or open the order to send it without collecting.' );
+        }
         if ( $cod > 0 && $service !== 'door' ) return new WP_Error( 'cod', 'Collecting money on delivery works only for delivery to the door.' );
         $note = self::clean( $opt['note'] ?? $s['note'], 200 );
 
@@ -530,7 +618,9 @@ class Qwoo_Couriers {
 
         $attempt = (int) $o->get_meta( '_qwoo_ship_attempt' ) + 1;
         $args    = [ 'service' => $service, 'packages' => $packages, 'cod' => $cod, 'note' => $note, 'to' => $to, 'point' => $point, 'attempt' => $attempt ];
-        $made    = $courier === 'hfd' ? Qwoo_Courier_HFD::create( $s['hfd'], $o, $args ) : Qwoo_Courier_Lionwheel::create( $s['lionwheel'], $o, $args );
+        if ( $courier === 'hfd' ) $made = Qwoo_Courier_HFD::create( $s['hfd'], $o, $args );
+        elseif ( $courier === 'israelpost' ) $made = Qwoo_Courier_Israel_Post::create( $s['israelpost'], $o, $args );
+        else $made = Qwoo_Courier_Lionwheel::create( $s['lionwheel'], $o, $args );
         if ( is_wp_error( $made ) ) return $made;
 
         $shipment = [
@@ -574,7 +664,9 @@ class Qwoo_Couriers {
         if ( ! self::connected( $ship['courier'], $s ) ) {
             return new WP_Error( 'courier', 'The courier isn\'t connected any more. Cancel the shipment in their system.' );
         }
-        $done = $ship['courier'] === 'hfd' ? Qwoo_Courier_HFD::cancel( $s['hfd'], $ship ) : Qwoo_Courier_Lionwheel::cancel( $s['lionwheel'], $ship );
+        // Israel Post has no cancel call: the owner cancels it there, here it's only taken off the order.
+        if ( $ship['courier'] === 'israelpost' ) $done = true;
+        else $done = $ship['courier'] === 'hfd' ? Qwoo_Courier_HFD::cancel( $s['hfd'], $ship ) : Qwoo_Courier_Lionwheel::cancel( $s['lionwheel'], $ship );
         if ( is_wp_error( $done ) ) return $done;
         $ship['status'] = 'cancelled';
         $o->update_meta_data( self::META_SHIPMENT, $ship );
@@ -639,6 +731,7 @@ class Qwoo_Couriers {
         if ( ! $ship ) return new WP_Error( 'none', 'This order has no shipment yet.' );
         $s = self::settings();
         if ( ! self::connected( $ship['courier'], $s ) ) return new WP_Error( 'courier', 'The courier isn\'t connected any more.' );
+        if ( $ship['courier'] === 'israelpost' ) return Qwoo_Courier_Israel_Post::label( $ship );
         return $ship['courier'] === 'hfd' ? Qwoo_Courier_HFD::label( $s['hfd'], $ship ) : Qwoo_Courier_Lionwheel::label( $s['lionwheel'], $ship );
     }
 
@@ -709,7 +802,7 @@ class Qwoo_Couriers {
         return new WP_REST_Response( [ 'ok' => true ], 200 );
     }
 
-    /** ?city=: the HFD ePost points in that city (cached 6 hours). */
+    /** ?city=&method=: that shipping method's pickup points in the city (no method: HFD, an older storefront). */
     public static function rest_points( WP_REST_Request $r ) {
         $limited = qwoo_rate_limit_check( 'pickup_points', 40, 60 );
         if ( is_wp_error( $limited ) ) return $limited;
@@ -717,10 +810,11 @@ class Qwoo_Couriers {
         if ( mb_strlen( $city ) < 2 ) {
             return new WP_Error( 'qwoo_points_city', 'Enter your city first.', [ 'status' => 400 ] );
         }
-        if ( ! self::connected( 'hfd' ) ) {
+        $courier = self::METHODS[ (string) $r->get_param( 'method' ) ] ?? 'hfd';
+        if ( ! self::connected( $courier ) ) {
             return new WP_Error( 'qwoo_points_off', 'Pickup points aren\'t available right now.', [ 'status' => 404 ] );
         }
-        $points = self::points( $city );
+        $points = self::points( $city, $courier );
         if ( is_wp_error( $points ) ) {
             return new WP_Error( 'qwoo_points_failed', 'We couldn\'t load the pickup points. Please try again.', [ 'status' => 502 ] );
         }
@@ -738,7 +832,8 @@ class Qwoo_Couriers {
     }
 
     /** A city's points: [ { id, name, type, address, hours[], lat, lng } ], or a WP_Error. */
-    public static function points( $city ) {
+    public static function points( $city, $courier = 'hfd' ) {
+        if ( $courier === 'israelpost' ) return Qwoo_Courier_Israel_Post::points( self::settings()['israelpost'], $city );
         $key    = self::points_key( $city ) . '_' . (int) get_option( 'qwoo_hfd_pts_gen', 0 );
         $cached = get_transient( $key );
         if ( is_array( $cached ) ) return $cached;
@@ -758,16 +853,17 @@ class Qwoo_Couriers {
     public static function register_method( $methods ) {
         if ( class_exists( 'Qwoo_HFD_Pickup_Method' ) || class_exists( 'WC_Shipping_Method' ) ) {
             self::load_method();
-            $methods[ self::METHOD ] = 'Qwoo_HFD_Pickup_Method';
+            $methods[ self::METHOD ]      = 'Qwoo_HFD_Pickup_Method';
+            $methods[ self::POST_METHOD ] = 'Qwoo_Post_Pickup_Method';
         }
         return $methods;
     }
 
-    public static function has_pickup_method() {
+    public static function has_pickup_method( $method = self::METHOD ) {
         if ( ! class_exists( 'WC_Shipping_Zones' ) ) return false;
         foreach ( array_merge( array_column( WC_Shipping_Zones::get_zones(), 'id' ), [ 0 ] ) as $zone_id ) {
             foreach ( ( new WC_Shipping_Zone( (int) $zone_id ) )->get_shipping_methods( true ) as $m ) {
-                if ( $m->id === self::METHOD ) return true;
+                if ( $m->id === $method ) return true;
             }
         }
         return false;
@@ -787,7 +883,7 @@ class Qwoo_Couriers {
                 'endpoint'        => $checkout::IDENTIFIER,
                 'namespace'       => 'qwoo_couriers',
                 'schema_callback' => static fn() => [
-                    'pickup_point' => [ 'description' => 'The HFD pickup point the customer chose.', 'type' => [ 'string', 'null' ], 'context' => [ 'view', 'edit' ], 'optional' => true ],
+                    'pickup_point' => [ 'description' => 'The pickup point the customer chose.', 'type' => [ 'string', 'null' ], 'context' => [ 'view', 'edit' ], 'optional' => true ],
                 ],
             ] );
         }
@@ -805,37 +901,39 @@ class Qwoo_Couriers {
         }
     }
 
-    /** Whether this order (or the cart behind it) ships with the pickup point method. */
+    /** [ the order's shipping line or null, the courier ] when it (or the cart behind it) ships to a pickup point, else null. */
     private static function uses_pickup( WC_Order $order ) {
         foreach ( $order->get_items( 'shipping' ) as $line ) {
-            if ( $line->get_method_id() === self::METHOD ) return $line;
+            if ( isset( self::METHODS[ $line->get_method_id() ] ) ) return [ $line, self::METHODS[ $line->get_method_id() ] ];
         }
         if ( function_exists( 'WC' ) && WC()->session ) {
             foreach ( (array) WC()->session->get( 'chosen_shipping_methods', [] ) as $rate ) {
-                if ( strtok( (string) $rate, ':' ) === self::METHOD ) return true;
+                $method = strtok( (string) $rate, ':' );
+                if ( isset( self::METHODS[ $method ] ) ) return [ null, self::METHODS[ $method ] ];
             }
         }
-        return false;
+        return null;
     }
 
     /**
-     * The checkout: with "Pickup point (HFD)", the chosen point must be one of
-     * HFD's points in the order's city. Its name and address come from HFD's
-     * list, never from the request.
+     * The checkout: with a pickup point method, the chosen point must be one of
+     * that courier's points in the order's city. Its name and address come from
+     * the courier's list, never from the request.
      */
     public static function checkout_point( WC_Order $order, WP_REST_Request $request ) {
-        $line = self::uses_pickup( $order );
-        if ( ! $line ) {
+        $uses = self::uses_pickup( $order );
+        if ( ! $uses ) {
             $order->delete_meta_data( self::META_POINT );
             return;
         }
+        [ $line, $courier ] = $uses;
         $ext = $request['extensions']['qwoo_couriers'] ?? [];
         $id  = is_array( $ext ) && is_scalar( $ext['pickup_point'] ?? null ) ? (string) $ext['pickup_point'] : '';
         if ( ! preg_match( '/^[A-Za-z0-9_-]{1,20}$/', $id ) ) {
             throw new RouteException( 'qwoo_pickup_point', esc_html( self::l( 'Please choose a pickup point.', 'נא לבחור נקודת איסוף.' ) ), 400 );
         }
         $city   = $order->get_shipping_city() ?: $order->get_billing_city();
-        $points = self::clean( $city, 60 ) !== '' ? self::points( self::clean( $city, 60 ) ) : new WP_Error( 'city', '' );
+        $points = self::clean( $city, 60 ) !== '' ? self::points( self::clean( $city, 60 ), $courier ) : new WP_Error( 'city', '' );
         $found  = null;
         if ( ! is_wp_error( $points ) ) {
             foreach ( $points as $p ) {
@@ -845,15 +943,15 @@ class Qwoo_Couriers {
                 throw new RouteException( 'qwoo_pickup_point', esc_html( self::l( 'That pickup point isn\'t in your city. Please choose another one.', 'נקודת האיסוף הזו לא בעיר שלך. נא לבחור נקודה אחרת.' ) ), 400 );
             }
         }
-        // HFD didn't answer: the order goes through with the point's number; the owner checks it.
+        // The courier didn't answer: the order goes through with the point's number; the owner checks it.
         $point = $found ? [ 'id' => $id, 'name' => $found['name'], 'address' => $found['address'] ] : [ 'id' => $id, 'name' => sprintf( self::l( 'Point %s', 'נקודה %s' ), $id ), 'address' => '' ];
-        $order->update_meta_data( self::META_POINT, $point );
+        $order->update_meta_data( self::META_POINT, $point + [ 'courier' => $courier ] );
         if ( $line instanceof WC_Order_Item_Shipping ) {
             $line->update_meta_data( 'qwoo_pickup_point', trim( $point['name'] . ( $point['address'] !== '' ? ', ' . $point['address'] : '' ) ) );
             $line->save();
         }
         if ( ! $found ) {
-            $order->add_order_note( self::l( 'HFD didn\'t answer during checkout, so the pickup point wasn\'t checked. Check it before sending.', 'HFD לא ענתה בזמן התשלום, ולכן נקודת האיסוף לא נבדקה. כדאי לבדוק אותה לפני השליחה.' ) );
+            $order->add_order_note( sprintf( self::l( '%s didn\'t answer during checkout, so the pickup point wasn\'t checked. Check it before sending.', 'לא התקבלה תשובה מ-%s בזמן התשלום, ולכן נקודת האיסוף לא נבדקה. כדאי לבדוק אותה לפני השליחה.' ), self::name( $courier ) ) );
         }
     }
 }
