@@ -25,9 +25,22 @@ class Qwoo_Accessibility {
     const FEATURES = [ 'size', 'spacing', 'font', 'align', 'contrast', 'gray', 'links', 'headings', 'motion', 'cursor', 'reading', 'map', 'profiles' ];
     const TEXTS    = [ 'gaps', 'physical', 'other_ways', 'extra' ];
     const SLUG     = 'accessibility-statement';
+    /** Our own wording of the statement: raise it when the text changes, and its date moves in each store. */
+    const WORDING        = 2;
+    const WORDING_OPTION = 'qwoo_a11y_wording';
 
     public static function init() {
         add_action( 'rest_api_init', [ __CLASS__, 'routes' ] );
+        add_action( 'init', [ __CLASS__, 'wording_since' ] );
+    }
+
+    /** The day our current wording reached this store (kept on the first run after an update). */
+    public static function wording_since(): int {
+        $w = get_option( self::WORDING_OPTION, [] );
+        if ( is_array( $w ) && (int) ( $w['v'] ?? 0 ) === self::WORDING && ! empty( $w['at'] ) ) return (int) $w['at'];
+        $now = time();
+        update_option( self::WORDING_OPTION, [ 'v' => self::WORDING, 'at' => $now ], true );
+        return $now;
     }
 
     /** The saved settings, always clean (never saved: on, every feature, no coordinator). */
@@ -190,9 +203,52 @@ class Qwoo_Accessibility {
         return $out;
     }
 
+    /** The accessibility tool's paragraph: names only the choices this store has on, and where the button shows. */
+    private static function tool_text( array $s, bool $he ): string {
+        $names = $he ? [
+            'size'     => 'להגדיל טקסט',
+            'spacing'  => 'לשנות ריווח',
+            'font'     => 'לשנות גופן',
+            'contrast' => 'לבחור ניגודיות',
+            'links'    => 'להדגיש קישורים',
+            'headings' => 'להדגיש כותרות',
+            'motion'   => 'לעצור אנימציות',
+        ] : [
+            'size'     => 'make text bigger',
+            'spacing'  => 'change spacing',
+            'font'     => 'change the font',
+            'contrast' => 'pick a contrast',
+            'links'    => 'highlight links',
+            'headings' => 'highlight headings',
+            'motion'   => 'stop animations',
+        ];
+        $on    = array_keys( array_filter( $s['features'] ) );
+        $items = array_values( array_intersect_key( $names, array_flip( $on ) ) );
+        $more  = (bool) array_diff( $on, array_keys( $names ) );
+        $list  = '';
+        if ( $items ) {
+            if ( $more ) {
+                $list = implode( ', ', $items ) . ( $he ? ' ועוד' : ' and more' );
+            } else {
+                $last = array_pop( $items );
+                $list = $items ? implode( ', ', $items ) . ( $he ? ' ו' : ' and ' ) . $last : $last;
+            }
+        }
+        $pc = $s['phone'] === 'hide';
+        if ( $he ) {
+            return ( $pc ? 'במחשב יש כפתור נגישות בפינת המסך.' : 'בפינת המסך יש כפתור נגישות.' )
+                . ( $list !== '' ? ' אפשר ' . $list . '.' : '' )
+                . ' הבחירות נשמרות במכשיר שלכם בלבד. הכלי נוסף על נגישות האתר עצמו, ולא במקומה.';
+        }
+        return ( $pc ? 'On computers, there is an accessibility button in the corner of the screen.' : 'There is an accessibility button in the corner of the screen.' )
+            . ( $list !== '' ? ' It lets you ' . $list . '.' : '' )
+            . ' Your choices stay on your device only. The tool is on top of the site\'s own accessibility, never instead of it.';
+    }
+
     /**
      * { title, html, updated } in the language asked for (the store's main one by default). Only what
-     * the storefront really does is claimed; nothing says "compliant".
+     * was checked or is in the storefront's code is claimed (wording agreed with Legal, 2026-12-17:
+     * notes/accessibility.md); nothing says "compliant". Changing the text: raise WORDING too.
      */
     public static function statement( string $lang = '' ): array {
         $lang  = isset( Qwoo_Store_Language::LANGS[ $lang ] ) ? $lang : Qwoo_Store_Language::get();
@@ -201,27 +257,24 @@ class Qwoo_Accessibility {
         $t     = (array) ( ( (array) $s['texts'] )[ $lang ] ?? [] );
         $c     = self::contact();
         $name  = esc_html( html_entity_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) );
-        // The date the statement last changed: the owner's last save, else the day the tool came in.
-        $when  = $s['updated'] ?: (int) get_option( 'qwoo_a11y_since', 0 );
-        if ( ! $when ) {
-            $when = time();
-            update_option( 'qwoo_a11y_since', $when, false );
-        }
+        // The date the statement last changed: the owner's last save, or the day our wording reached this store if later.
+        $when  = max( $s['updated'], self::wording_since() );
+        // No cart or checkout in a store that doesn't sell online.
+        $sells = ! class_exists( 'Qwoo_Shop_Mode' ) || Qwoo_Shop_Mode::selling();
         $li = static fn( array $items ) => '<ul>' . implode( '', array_map( static fn( $i ) => '<li>' . $i . '</li>', $items ) ) . '</ul>';
         $h  = '';
         $h .= '<p>' . ( $he ? 'עודכנה: ' : 'Last updated: ' ) . esc_html( self::long_date( $when, $lang ) ) . '</p>';
         if ( $he ) {
-            $h .= '<h2>המחויבות שלנו</h2><p>' . $name . ' רוצה שכל אחד ואחת יוכלו לגלוש ולקנות באתר בקלות, גם אנשים עם מוגבלות. אנחנו פועלים להנגיש את האתר לפי תקן ישראלי 5568, המבוסס על הנחיות WCAG ברמה AA.</p>';
-            $h .= '<h2>מה עשינו באתר</h2>' . $li( [
-                'אפשר לגלוש בכל האתר במקלדת, עם סימון ברור של המקום הנוכחי וקישור "דילוג לתוכן" בתחילת כל עמוד.',
-                'התפריטים, העגלה, החיפוש והחלונות הקופצים עובדים עם מקלדת וקוראי מסך, ו־Escape סוגר אותם.',
-                'לשדות הטפסים יש תוויות, והודעות שגיאה מוקראות.',
-                'השפה וכיוון הכתיבה של כל עמוד מוגדרים, כדי שקוראי מסך יקריאו נכון.',
-                'האתר מכבד את הגדרת "הפחתת תנועה" של המכשיר, ואפשר להגדיל אותו עד 200% בלי לאבד תוכן.',
-                'לתמונות יש שדה תיאור לקוראי מסך.',
-            ] );
-            if ( $s['on'] ) $h .= '<h2>כלי ההתאמות</h2><p>בפינת המסך יש כפתור נגישות. אפשר להגדיל טקסט, לשנות ריווח וגופן, לבחור ניגודיות, להדגיש קישורים וכותרות, לעצור אנימציות ועוד. הבחירות נשמרות במכשיר שלכם בלבד. הכלי נוסף על נגישות האתר עצמו, ולא במקומה.</p>';
-            $h .= '<h2>מה עוד לא נגיש</h2>' . ( trim( $t['gaps'] ?? '' ) !== '' ? self::paras( $t['gaps'] ) : '<p>אנחנו ממשיכים לבדוק ולשפר. אם מצאתם חלק באתר שלא נוח לשימוש, ספרו לנו ונתקן.</p>' );
+            $h .= '<h2>המחויבות שלנו</h2><p>' . $name . ' רוצה שכל אחד ואחת יוכלו לגלוש ולקנות באתר בקלות, גם אנשים עם מוגבלות. המטרה שלנו היא שהאתר יהיה נגיש לפי תקן ישראלי 5568, המבוסס על הנחיות WCAG ברמה AA.</p>';
+            $h .= '<h2>מה עשינו באתר</h2>' . $li( array_filter( [
+                'אפשר לגלוש בחלקים העיקריים של האתר במקלדת, ויש קישור "דילוג לתוכן" בתחילת העמוד.',
+                $sells ? 'אפשר לפתוח את התפריט, העגלה והחיפוש במקלדת, ולסגור אותם ב־Escape.' : 'אפשר לפתוח את התפריט והחיפוש במקלדת, ולסגור אותם ב־Escape.',
+                $sells ? 'לשדות בקופה יש תוויות, והודעה על שדה חובה שנשאר ריק מסומנת כך שקוראי מסך יקריאו אותה.' : '',
+                'השפה וכיוון הכתיבה של כל עמוד מוגדרים, כדי לעזור לקוראי מסך להקריא נכון.',
+                'האתר מתחשב בהגדרת "הפחתת תנועה" של המכשיר.',
+            ] ) );
+            if ( $s['on'] ) $h .= '<h2>כלי ההתאמות</h2><p>' . self::tool_text( $s, true ) . '</p>';
+            $h .= '<h2>מה עוד לא נגיש</h2>' . ( trim( $t['gaps'] ?? '' ) !== '' ? self::paras( $t['gaps'] ) : '<p>אם מצאתם חלק באתר שלא נוח לשימוש, ספרו לנו ונשתדל לעזור.</p>' );
             if ( trim( $t['physical'] ?? '' ) !== '' ) $h .= '<h2>נגישות פיזית</h2>' . self::paras( $t['physical'] );
             if ( trim( $t['other_ways'] ?? '' ) !== '' ) $h .= '<h2>דרכים נוספות לקבל שירות</h2>' . self::paras( $t['other_ways'] );
             if ( trim( $t['extra'] ?? '' ) !== '' ) $h .= self::paras( $t['extra'] );
@@ -230,21 +283,20 @@ class Qwoo_Accessibility {
             if ( $c['name'] !== '' ) $rows[] = 'רכז/ת הנגישות: ' . esc_html( $c['name'] );
             if ( $c['phone'] !== '' ) $rows[] = 'טלפון: <a href="tel:' . esc_attr( preg_replace( '/[^0-9+]/', '', $c['phone'] ) ) . '">' . esc_html( $c['phone'] ) . '</a>';
             if ( $c['email'] !== '' ) $rows[] = 'אימייל: <a href="mailto:' . esc_attr( $c['email'] ) . '">' . esc_html( $c['email'] ) . '</a>';
-            if ( $s['on'] ) $rows[] = 'או בכפתור הנגישות: "דיווח על בעיה".';
+            if ( $s['on'] ) $rows[] = $s['phone'] === 'hide' ? 'או במחשב, בכפתור הנגישות: "דיווח על בעיה".' : 'או בכפתור הנגישות: "דיווח על בעיה".';
             $h .= $li( $rows );
             $h .= '<p>' . ( $s['answer_days'] ? 'נחזור אליכם תוך ' . (int) $s['answer_days'] . ' ימי עסקים.' : 'נחזור אליכם בהקדם.' ) . '</p>';
         } else {
-            $h .= '<h2>Our commitment</h2><p>' . $name . ' wants everyone to be able to browse and shop here easily, including people with disabilities. We work to make this site accessible following WCAG at level AA (in Israel, Israeli Standard 5568).</p>';
-            $h .= '<h2>What we did</h2>' . $li( [
-                'The whole site works with a keyboard, with a clear mark on where you are and a "Skip to content" link at the top of every page.',
-                'Menus, the cart, search and pop-ups work with a keyboard and screen readers, and Escape closes them.',
-                'Form fields have labels, and error messages are read out.',
-                'Every page states its language and direction, so screen readers read it correctly.',
-                'The site follows your device\'s "reduce motion" setting, and you can zoom to 200% without losing content.',
-                'Pictures have a description field for screen readers.',
-            ] );
-            if ( $s['on'] ) $h .= '<h2>The accessibility tool</h2><p>The accessibility button in the corner of the screen lets you make text bigger, change spacing and font, pick a contrast, highlight links and headings, stop animations and more. Your choices stay on your device only. The tool is on top of the site\'s own accessibility, never instead of it.</p>';
-            $h .= '<h2>What isn\'t accessible yet</h2>' . ( trim( $t['gaps'] ?? '' ) !== '' ? self::paras( $t['gaps'] ) : '<p>We keep checking and improving. If part of the site is hard to use, tell us and we\'ll fix it.</p>' );
+            $h .= '<h2>Our commitment</h2><p>' . $name . ' wants everyone to be able to browse and shop here easily, including people with disabilities. Our goal is for this site to be accessible following WCAG at level AA (in Israel, Israeli Standard 5568).</p>';
+            $h .= '<h2>What we did</h2>' . $li( array_filter( [
+                'The main parts of the site work with a keyboard, and there is a "Skip to content" link at the top of the page.',
+                $sells ? 'You can open the menu, cart and search with a keyboard, and close them with Escape.' : 'You can open the menu and search with a keyboard, and close them with Escape.',
+                $sells ? 'Checkout fields have labels, and the message about an empty required field is marked so that screen readers announce it.' : '',
+                'Every page states its language and direction, to help screen readers read it correctly.',
+                'The site takes your device\'s "reduce motion" setting into account.',
+            ] ) );
+            if ( $s['on'] ) $h .= '<h2>The accessibility tool</h2><p>' . self::tool_text( $s, false ) . '</p>';
+            $h .= '<h2>What isn\'t accessible yet</h2>' . ( trim( $t['gaps'] ?? '' ) !== '' ? self::paras( $t['gaps'] ) : '<p>If part of the site is hard to use, tell us and we\'ll try to help.</p>' );
             if ( trim( $t['physical'] ?? '' ) !== '' ) $h .= '<h2>Physical access</h2>' . self::paras( $t['physical'] );
             if ( trim( $t['other_ways'] ?? '' ) !== '' ) $h .= '<h2>Other ways to get our service</h2>' . self::paras( $t['other_ways'] );
             if ( trim( $t['extra'] ?? '' ) !== '' ) $h .= self::paras( $t['extra'] );
@@ -253,7 +305,7 @@ class Qwoo_Accessibility {
             if ( $c['name'] !== '' ) $rows[] = 'Accessibility coordinator: ' . esc_html( $c['name'] );
             if ( $c['phone'] !== '' ) $rows[] = 'Phone: <a href="tel:' . esc_attr( preg_replace( '/[^0-9+]/', '', $c['phone'] ) ) . '">' . esc_html( $c['phone'] ) . '</a>';
             if ( $c['email'] !== '' ) $rows[] = 'Email: <a href="mailto:' . esc_attr( $c['email'] ) . '">' . esc_html( $c['email'] ) . '</a>';
-            if ( $s['on'] ) $rows[] = 'Or use the accessibility button: "Report a problem".';
+            if ( $s['on'] ) $rows[] = $s['phone'] === 'hide' ? 'Or, on a computer, use the accessibility button: "Report a problem".' : 'Or use the accessibility button: "Report a problem".';
             $h .= $li( $rows );
             $h .= '<p>' . ( $s['answer_days'] ? 'We\'ll answer within ' . (int) $s['answer_days'] . ' business days.' : 'We\'ll get back to you soon.' ) . '</p>';
         }
