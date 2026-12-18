@@ -192,7 +192,7 @@ trait SB_Store_Pages {
                 $b( 'button', [ 'text' => Qwoo_I18n::t( 'View cart' ), 'click_action' => 'cart_page', 'style' => 'outline', 'alignment' => $stretch ] ),
             ], [ 'drawer_pin' => true ] );
             $bottom['style']['gap'] = $rwd( '8px' );
-            return [ $held( [ $b( 'free_shipping_bar' ), $b( 'cart_items' ), $b( 'cart_suggestions' ) ] ), $bottom ];
+            return [ $held( [ $b( 'free_shipping_bar' ), $b( 'cart_items', [ 'card' => false ] ), $b( 'cart_suggestions' ) ] ), $bottom ];
         }
         if ( 'wishlist' === $kind ) {
             return [ $held( [
