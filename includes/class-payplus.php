@@ -174,7 +174,13 @@ class Qwoo_PayPlus {
         $base  = ! empty( $s['test'] ) ? self::STAGING : self::LIVE;
         $res   = wp_remote_post( $base . $path, [
             'timeout' => 25,
-            'headers' => [ 'Content-Type' => 'application/json', 'api-key' => (string) $s['api_key'], 'secret-key' => (string) $s['secret_key'] ],
+            // Both header styles: the docs show api-key / secret-key, PayPlus's own WooCommerce plugin sends one Authorization JSON.
+            'headers' => [
+                'Content-Type'  => 'application/json',
+                'api-key'       => (string) $s['api_key'],
+                'secret-key'    => (string) $s['secret_key'],
+                'Authorization' => (string) wp_json_encode( [ 'api_key' => (string) $s['api_key'], 'secret_key' => (string) $s['secret_key'] ] ),
+            ],
             'body'    => wp_json_encode( $body ),
         ] );
         if ( is_wp_error( $res ) ) return new WP_Error( 'qwoo_payplus_retry', 'PayPlus didn\'t answer: ' . $res->get_error_message() );
@@ -245,10 +251,8 @@ class Qwoo_PayPlus {
                 'city'          => $order->get_billing_city(),
             ], static fn( $v ) => $v !== '' && $v !== null ),
         ];
-        $from = $s['installments_from'];
-        if ( $s['max_payments'] > 1 && ( $from === '' || $total >= (float) $from ) ) {
-            $body['payments'] = $s['max_payments'];
-        }
+        // Installments follow the PayPlus payment page's own settings, as in PayPlus's WooCommerce plugin: the docs' `payments`
+        // sets an exact number of installments, not a maximum (2026-12-21). max_payments / installments_from stay saved, unused.
         if ( $s['invoices'] ) {
             $body['initial_invoice'] = true;
             $items = self::items( $order );
@@ -379,7 +383,9 @@ class Qwoo_PayPlus {
             $ref    = (string) self::find( $data, [ 'more_info' ] );
             $sum    = self::find( $data, [ 'amount', 'amount_paid', 'total' ] );
             $tx     = (string) ( self::find( $data, [ 'transaction_uid' ] ) ?? self::find( (array) ( $data['transaction'] ?? [] ), [ 'uid' ] ) ?? '' );
-            if ( $status !== '000' ) return false;
+            // As PayPlus's own plugin: the code is 000 and, when the answer says it, the status is approved.
+            $state = strtolower( (string) ( $data['status'] ?? self::find( (array) ( $data['transaction'] ?? [] ), [ 'status' ] ) ?? '' ) );
+            if ( $status !== '000' || ( $state !== '' && $state !== 'approved' ) ) return false;
             if ( $ref !== '' && $ref !== (string) $order->get_id() ) {
                 error_log( 'qwoo: PayPlus result for order ' . $order->get_id() . ' names another order.' );
                 return false;
@@ -417,10 +423,16 @@ class Qwoo_PayPlus {
         $tx = (string) $order->get_meta( '_qwoo_payplus_tx_uid' );
         if ( $tx === '' ) return new WP_Error( 'qwoo_payplus_refund', 'This order has no PayPlus payment to refund.' );
         if ( (float) $amount <= 0 || (float) $amount > (float) $order->get_total() + 0.001 ) return new WP_Error( 'qwoo_payplus_refund', 'The refund can be up to the order total.' );
-        $body = [ 'transaction_uid' => $tx, 'amount' => round( (float) $amount, 2 ) ];
+        $body = [ 'transaction_uid' => $tx, 'amount' => round( (float) $amount, 2 ), 'more_info' => 'Refund for order ' . $order->get_order_number() ];
         if ( self::settings()['invoices'] ) $body['initial_invoice'] = true;
         $data = self::api( 'Transactions/RefundByTransactionUID', $body );
         if ( is_wp_error( $data ) ) return $data;
+        // PayPlus's "success" is the request; the refund itself must also say 000 (as PayPlus's own plugin checks).
+        $code = (string) ( $data['transaction']['status_code'] ?? self::find( $data, [ 'status_code' ] ) ?? '' );
+        if ( $code !== '000' ) {
+            $why = (string) ( self::find( $data, [ 'status_description', 'description' ] ) ?? '' );
+            return new WP_Error( 'qwoo_payplus_refund', 'PayPlus didn\'t make the refund' . ( $why !== '' ? ': ' . sanitize_text_field( $why ) : ( $code !== '' ? ' (code ' . sanitize_text_field( $code ) . ')' : '' ) ) . '. Check it in PayPlus.' );
+        }
         $rid = (string) ( $data['transaction']['uid'] ?? '' );
         $order->add_order_note( sprintf( 'Refunded %s through PayPlus%s.', wc_format_decimal( $amount, 2 ), $rid !== '' ? ' (transaction ' . sanitize_text_field( $rid ) . ')' : '' ) );
         return true;
