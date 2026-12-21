@@ -2296,7 +2296,8 @@ abstract class Shop_Builder_Constants {
                     'label' => 'Cart Title', 'category' => 'dynamic', 'pages' => [ 'cart' ], 'icon' => 'title',
                     'fields' => [
                             'title' => [ 'type' => 'text', 'label' => 'Title', 'tab' => 'content', 'default' => '', 'placeholder' => 'Your Cart' ],
-                            'tag'   => [ 'type' => 'select', 'label' => 'Heading Level', 'tab' => 'content', 'default' => 'h2', 'options' => [ 'h1' => 'H1', 'h2' => 'H2' ] ],
+                            // 2026-12-21 (owner): H1 by default, so the cart page has a main heading. Saved blocks keep their own 'h2'.
+                            'tag'   => [ 'type' => 'select', 'label' => 'Heading Level', 'tab' => 'content', 'default' => 'h1', 'options' => [ 'h1' => 'H1', 'h2' => 'H2' ] ],
                             'align' => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'style', 'default' => 'default', 'options' => self::ALIGN_OPTIONS ],
                             'ts:title' => [ 'type' => 'text_style', 'label' => 'Title', 'default_font' => 'headings' ],
                     ],
