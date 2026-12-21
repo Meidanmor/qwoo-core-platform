@@ -166,6 +166,47 @@ trait SB_Migration {
         }
     }
 
+    /* -----------------------------------------------------------------
+       Cart Title H1 (owner, 2026-12-21): the Cart Title block's Heading
+       Level now starts at H1 (the cart page's main heading). Saved blocks
+       say 'h2' because a save writes every field's default, so they become
+       'h1' once (flag in the options): every page, layout, language copy,
+       drawer, older version lists and section templates. Only that one
+       field changes; aura keeps an h1 cart title at the h2 size on phones.
+       Published by the next publish (Update all stores publishes once).
+       $force: run again on the options only (after a template import).
+       ----------------------------------------------------------------- */
+
+    public static function upgrade_cart_title_h1( $force = false ) {
+        $options = get_option( 'shop_builder_options', [] );
+        if ( ! is_array( $options ) || ( ! $force && ! empty( $options['_cart_title_h1'] ) ) ) {
+            return;
+        }
+        $options = self::cart_title_walk( $options );
+        $options['_cart_title_h1'] = 1;
+        update_option( 'shop_builder_options', $options );
+
+        if ( $force ) return;
+        foreach ( [ self::REVISIONS_OPTION, self::TEMPLATES_OPTION ] as $name ) {
+            $stored = get_option( $name, null );
+            if ( is_array( $stored ) && $stored ) {
+                update_option( $name, self::cart_title_walk( $stored ), false );
+            }
+        }
+    }
+
+    private static function cart_title_walk( array $node ) {
+        if ( ( $node['type'] ?? null ) === 'cart_title' && is_array( $node['data'] ?? null ) && ( $node['data']['tag'] ?? null ) === 'h2' ) {
+            $node['data']['tag'] = 'h1';
+        }
+        foreach ( $node as $k => $child ) {
+            if ( is_array( $child ) ) {
+                $node[ $k ] = self::cart_title_walk( $child );
+            }
+        }
+        return $node;
+    }
+
     private static function margin_walk( array $node ) {
         if ( is_array( $node['style'] ?? null ) ) {
             $node['style'] = self::fold_old_margins( [ 'margin' => true ], $node['style'] );

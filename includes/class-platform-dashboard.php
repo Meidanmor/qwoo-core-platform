@@ -2027,6 +2027,7 @@ class Qwoo_Platform_Dashboard {
         Shop_Settings_Builder::ensure_store_pages();
         Shop_Settings_Builder::upgrade_default_alignment();
         Shop_Settings_Builder::upgrade_margin_sides();
+        Shop_Settings_Builder::upgrade_cart_title_h1();
         // The announcement bar becomes an "Above header" section.
         Shop_Settings_Builder::upgrade_announcement();
         // The shop pages' old slots become block-built templates.

@@ -236,6 +236,7 @@ trait SB_Template_Import {
         // Templates published before "Default" alignment existed say "left".
         self::upgrade_default_alignment( true );
         self::upgrade_margin_sides( true );
+        self::upgrade_cart_title_h1( true );
         self::upgrade_announcement( true );
         // A template published before the shop pages were templates: its slots are placed.
         self::upgrade_shop_templates();
