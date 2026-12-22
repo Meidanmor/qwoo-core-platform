@@ -404,7 +404,77 @@ class Qwoo_Seo {
             'og_type'             => 'website',
             'type'                => 'home',
             'google_verification' => (string) $s['google_verification'],
+            'business'            => self::business(),
         ];
+    }
+
+    /**
+     * What the business is, for AI search tools and Google (owner, 2026-12-22): how to reach it and where it is, its
+     * opening hours and services while Appointments is on, and whether it sells products. The storefront writes it as
+     * schema.org data on the homepage (LocalBusiness / Store) and into /llms.txt, with the shop and the bookings
+     * apart (aura api/_business.js). Only what the store already shows its customers.
+     */
+    public static function business(): array {
+        $own     = (array) get_option( 'qwoo_store_contact', [] );
+        $email   = (string) ( $own['email'] ?? '' );
+        $street  = trim( (string) get_option( 'woocommerce_store_address' ) );
+        $country = explode( ':', (string) get_option( 'woocommerce_default_country', '' ) )[0];
+        $mode    = class_exists( 'Qwoo_Shop_Mode' ) ? Qwoo_Shop_Mode::settings() : [ 'sell' => true, 'products' => 'catalog' ];
+        $out     = [
+            'lang'     => class_exists( 'Qwoo_Store_Language' ) ? (string) Qwoo_Store_Language::get() : substr( get_locale(), 0, 2 ),
+            'phone'    => mb_substr( trim( (string) ( $own['phone'] ?? '' ) ), 0, 40 ),
+            'email'    => is_email( $email ) ? $email : '',
+            // A country alone isn't an address.
+            'address'  => $street === '' ? null : [
+                'street'   => $street,
+                'city'     => trim( (string) get_option( 'woocommerce_store_city' ) ),
+                'postcode' => trim( (string) get_option( 'woocommerce_store_postcode' ) ),
+                'country'  => $country,
+            ],
+            'country'  => $country,
+            'currency' => function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : '',
+            // The shop: selling, or (shop off) its products shown as a catalog or hidden.
+            'shop'     => [ 'sells' => (bool) $mode['sell'], 'shows' => $mode['sell'] || $mode['products'] !== 'hide' ],
+            // Products that are services (they belong with the services, never in the products list).
+            'service_products' => class_exists( 'Qwoo_Appointments' ) ? array_map( 'intval', Qwoo_Appointments::product_ids() ) : [],
+            'booking'  => null,
+        ];
+        if ( ! class_exists( 'Qwoo_Appointments' ) || ! Qwoo_Appointments::active() ) {
+            return $out;
+        }
+        $settings = Qwoo_Appointments::settings();
+        $hidden   = Qwoo_Appointments::hidden_product_ids();
+        $page     = Qwoo_Appointments::page_url();
+        $services = [];
+        $place    = '';
+        foreach ( Qwoo_Appointments::services( true ) as $svc ) {
+            if ( $svc['status'] !== 'active' ) continue;
+            $pid  = (int) $svc['product_id'];
+            // Its own page when it's shown in the shop, else the booking page.
+            $slug = $pid && ! in_array( $pid, $hidden, true ) && get_post_status( $pid ) === 'publish' ? (string) get_post_field( 'post_name', $pid ) : '';
+            $services[] = [
+                'name'        => self::plain( $svc['name'] ),
+                'description' => self::shorten( self::plain( (string) $svc['description'] ), 300 ),
+                'duration'    => (int) $svc['duration'],
+                'price'       => (float) $svc['price'] > 0 ? (float) $svc['price'] : null,
+                'url'         => $slug !== '' ? self::url( '/product/' . rawurlencode( urldecode( $slug ) ) ) : $page,
+            ];
+            if ( $place === '' && ( $svc['place']['type'] ?? '' ) === 'business' && trim( (string) ( $svc['place']['address'] ?? '' ) ) !== '' ) {
+                $place = trim( (string) $svc['place']['address'] );
+            }
+        }
+        // No store address: the place the services are given at.
+        if ( ! $out['address'] && $place !== '' ) {
+            $out['address'] = [ 'street' => $place, 'city' => '', 'postcode' => '', 'country' => $country ];
+        }
+        $out['booking'] = [
+            'url'      => $page,
+            'tz'       => wp_timezone_string(),
+            // Sunday..Saturday, [ [ from, to ] minutes after midnight ].
+            'hours'    => $settings['hours'],
+            'services' => array_slice( $services, 0, 60 ),
+        ];
+        return $out;
     }
 
     private static function shop(): array {
