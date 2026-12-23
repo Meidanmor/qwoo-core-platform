@@ -382,6 +382,8 @@ abstract class Shop_Builder_Constants {
             'none' => 'None', 'fade_up' => 'Fade in and rise', 'fade' => 'Fade in', 'zoom_in' => 'Grow in', 'reveal' => 'Reveal from the bottom',
             'slide_start' => 'Slide in from the start side', 'slide_end' => 'Slide in from the end side', 'blur_in' => 'Come into focus',
             'flip' => 'Flip up', 'words' => 'Words one by one (headings; other blocks fade in)',
+            // Follows the scroll both ways (2026-12-23, aura entrance.js + scroll-scene.js): no delay of its own.
+            'light_up' => 'Words light up as you scroll (headings and text)',
     ];
 
     /**
@@ -395,8 +397,8 @@ abstract class Shop_Builder_Constants {
             'scene_mode' => [ 'type' => 'select', 'label' => 'When Scrolling', 'tab' => 'layout', 'group' => 'When scrolling', 'top_only' => true, 'default' => 'none',
                     // Not in the header, footer, drawers, popups or card designs (they don't scroll as a page).
                     'not_pages' => [ 'header', 'footer', 'drawer_', 'popup', 'loop_' ],
-                    'options' => [ 'none' => 'Normally', 'sideways' => 'Move sideways', 'story' => 'Play a story' ],
-                    'help' => 'Move sideways: the section stays on screen while its blocks slide across as a row, then the page goes on. Play a story: the section stays on screen while scrolling shows, moves and hides its blocks (Advanced → Scroll story on each block).' ],
+                    'options' => [ 'none' => 'Normally', 'sideways' => 'Move sideways', 'story' => 'Play a story', 'under' => 'The next section slides over it', 'grow' => 'Opens to the full screen' ],
+                    'help' => 'Move sideways: the section stays on screen while its blocks slide across as a row, then the page goes on. Play a story: the section stays on screen while scrolling shows, moves and hides its blocks (Advanced → Scroll story on each block). The next section slides over it: good for the first section. Opens to the full screen: it comes in as a rounded card and grows to the edges; for a section with a picture, video or color.' ],
             'scene_length' => [ 'type' => 'number', 'label' => 'Length (Screens Of Scrolling)', 'tab' => 'layout', 'group' => 'When scrolling', 'min' => 1, 'max' => 8, 'default' => 3,
                     'show_if' => [ 'scene_mode' => 'story' ], 'help' => 'About one screen per step reads well. 2 to 4 for most stories.' ],
             'scene_steps' => [ 'type' => 'number', 'label' => 'Steps', 'tab' => 'layout', 'group' => 'When scrolling', 'min' => 1, 'max' => 8, 'default' => 4,
@@ -2934,8 +2936,8 @@ abstract class Shop_Builder_Constants {
                                     'help' => 'Shown until the model loads. Empty: the product\'s own still picture.' ],
                             'alt'         => [ 'type' => 'text', 'label' => 'Name For Screen Readers', 'tab' => 'content', 'placeholder' => 'e.g. Green ceramic mug' ],
                             'mode'        => [ 'type' => 'select', 'label' => 'How It Moves', 'tab' => 'content', 'default' => 'turn',
-                                    'options' => [ 'turn' => 'Turn and look', 'story' => 'Scroll story' ],
-                                    'help' => 'Turn and look: shoppers spin and zoom it. Scroll story: the model turns to each angle as the page scrolls, with a text for each.' ],
+                                    'options' => [ 'turn' => 'Turn and look', 'story' => 'Scroll story', 'travel' => 'Travels through its section' ],
+                                    'help' => 'Turn and look: shoppers spin and zoom it. Scroll story: the page waits while the model turns to each angle, with a text for each. Travels through its section: the page scrolls as usual, and the model stays on screen and moves from side to side next to your own blocks. Put one inner section for each angle in the same section: angle 1 goes with the first inner section, and so on.' ],
                             'auto_rotate' => [ 'type' => 'toggle', 'label' => 'Slow turn', 'tab' => 'content', 'show_if' => [ 'mode' => 'turn' ] ],
                             'ar'          => [ 'type' => 'toggle', 'label' => 'See it in your room (AR) on phones', 'tab' => 'content', 'default' => false,
                                     'help' => 'A button that places the model in the shopper\'s room through the phone\'s camera.' ],
@@ -2947,7 +2949,7 @@ abstract class Shop_Builder_Constants {
                                             'title' => [ 'type' => 'text', 'label' => 'Title', 'placeholder' => 'e.g. A handle that stays cool' ],
                                             'body'  => [ 'type' => 'textarea', 'label' => 'Text' ],
                                     ] ],
-                            'angles'      => [ 'type' => 'repeater', 'label' => 'Angles', 'tab' => 'content', 'max_items' => 8, 'show_if' => [ 'mode' => 'story' ],
+                            'angles'      => [ 'type' => 'repeater', 'label' => 'Angles', 'tab' => 'content', 'max_items' => 8, 'show_if' => [ 'mode' => [ 'story', 'travel' ] ],
                                     'title_field' => 'title', 'item_label' => 'Angle', 'add_label' => '+ Add Angle',
                                     'help' => 'The camera moves from angle to angle as the page scrolls.',
                                     'fields' => [
@@ -2964,13 +2966,22 @@ abstract class Shop_Builder_Constants {
                                                     'options' => [ '' => 'Same as before', 'day' => 'Daylight', 'warm' => 'Warm', 'studio' => 'Studio' ] ],
                                             'variant' => [ 'type' => 'text', 'label' => 'Color Version Of The Model (optional)',
                                                     'help' => 'Only for models made with color versions: the version\'s name. Most models have none.' ],
+                                            // Travels through its section only (aura Model3dBlock.vue): where the model stands at this stop.
+                                            'side'    => [ 'type' => 'select', 'label' => 'Stands At (travelling)', 'default' => 'center',
+                                                    'options' => [ 'center' => 'The middle', 'start' => 'The start side', 'end' => 'The end side' ], 'help' => 'Phones: always the middle, a little higher, with the text under it.' ],
+                                            'size'    => [ 'type' => 'number', 'label' => 'Size (%, travelling)', 'min' => 40, 'max' => 250, 'default' => 100 ],
+                                            'raise'   => [ 'type' => 'number', 'label' => 'Higher Or Lower (%, travelling)', 'min' => -50, 'max' => 50, 'default' => 0, 'help' => 'Positive: higher.' ],
                                     ] ],
                             'pace'        => [ 'type' => 'select', 'label' => 'Scroll For Each Angle', 'tab' => 'content', 'default' => 'normal', 'show_if' => [ 'mode' => 'story' ],
                                     'options' => [ 'short' => 'Short', 'normal' => 'Normal', 'long' => 'Long' ] ],
                             // A model with its own movement (a machine that works, a cup that fills): the scroll plays it on and back.
-                            'scrub'       => [ 'type' => 'toggle', 'label' => 'Its Movement Follows The Scroll', 'tab' => 'content', 'default' => false, 'show_if' => [ 'mode' => 'story' ],
+                            'scrub'       => [ 'type' => 'toggle', 'label' => 'Its Movement Follows The Scroll', 'tab' => 'content', 'default' => false, 'show_if' => [ 'mode' => [ 'story', 'travel' ] ],
                                     'help' => 'For a model that moves by itself: scrolling down plays its movement, scrolling up plays it back. Each angle shows at its part of the movement.' ],
-                            'text_look'   => [ 'type' => 'select', 'label' => 'Text Look', 'tab' => 'content', 'default' => 'arrow',
+                            'layer'       => [ 'type' => 'select', 'label' => 'In Front Or Behind', 'tab' => 'content', 'default' => 'between', 'show_if' => [ 'mode' => 'travel' ],
+                                    'options' => [ 'between' => 'In front of big words, behind the texts', 'behind' => 'Behind everything', 'front' => 'In front of everything' ],
+                                    'help' => 'Big words: blocks placed straight in the section, not in an inner section. The model stands in front of them.' ],
+                            'lean'        => [ 'type' => 'toggle', 'label' => 'Leans toward the mouse', 'tab' => 'content', 'default' => true, 'show_if' => [ 'mode' => 'travel' ], 'help' => 'Computers only.' ],
+                            'text_look'   => [ 'type' => 'select', 'label' => 'Text Look', 'tab' => 'content', 'default' => 'arrow', 'show_if' => [ 'mode' => [ 'turn', 'story' ] ],
                                     'options' => [ 'arrow' => 'Arrow to the part', 'card' => 'Side card', 'big' => 'Big words', 'steps' => 'Steps list', 'caption' => 'Short caption' ],
                                     'help' => 'On phones the text shows under the model.' ],
 
@@ -2983,6 +2994,7 @@ abstract class Shop_Builder_Constants {
                             'light'       => [ 'type' => 'select', 'label' => 'Light', 'tab' => 'style', 'group' => 'Look', 'default' => 'day',
                                     'options' => [ 'day' => 'Daylight', 'warm' => 'Warm', 'studio' => 'Studio' ] ],
                             'shadow'      => [ 'type' => 'toggle', 'label' => 'Shadow under the model', 'tab' => 'style', 'group' => 'Look', 'default' => true ],
+                            'reflection'  => [ 'type' => 'toggle', 'label' => 'Reflection on the floor', 'tab' => 'style', 'group' => 'Look', 'default' => false, 'help' => 'Looks best on a dark background. Not shown in Firefox.' ],
                             'accent'      => [ 'type' => 'color', 'label' => 'Dot And Line Color', 'tab' => 'style', 'group' => 'Text', 'default' => 'global:secondary' ],
                             'card_bg'     => [ 'type' => 'color', 'label' => 'Text Card Background', 'tab' => 'style', 'group' => 'Text' ],
                             'ts:kicker'   => [ 'type' => 'text_style', 'label' => 'Small Line Above' ],
