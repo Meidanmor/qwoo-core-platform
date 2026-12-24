@@ -199,7 +199,7 @@ trait Openly_Bk_More {
         }
         if ( ! $made ) return new WP_Error( 'taken', 'None of these times are free. Choose another time.' );
         $first = self::booking( (int) $made[0]['id'] );
-        if ( ! empty( $in['tell'] ) && $first && $first['email'] !== '' ) self::send( 'booking_confirmed', $first );
+        if ( ! empty( $in['tell'] ) && $first && self::reachable( $first ) ) self::send( 'booking_confirmed', $first );
         return self::owner_view( $first ) + [ 'made' => count( $made ), 'skipped' => $skipped ];
     }
 
@@ -215,7 +215,7 @@ trait Openly_Bk_More {
         if ( (string) ( $b['series'] ?? '' ) === '' ) return self::cancel( (int) $b['id'], 'owner', $tell, $why );
         $rows = self::rows( "SELECT id FROM {bookings} WHERE series = %s AND start_utc >= %s AND status IN ('confirmed','pending','requested') AND {T} ORDER BY start_utc ASC LIMIT 60", (string) $b['series'], (string) $b['start_utc'] );
         foreach ( $rows as $r ) self::cancel( (int) $r['id'], 'owner', false, $why );
-        if ( $tell && $b['email'] !== '' && $rows ) {
+        if ( $tell && self::reachable( $b ) && $rows ) {
             $first = self::booking( (int) $rows[0]['id'] );
             if ( count( $rows ) > 1 ) self::$card_extra = [ 'kind' => 'series', 'k' => self::l( 'Also cancelled', 'בוטלו גם' ), 'v' => sprintf( self::l( 'The next %d times in this series', '%d הפעמים הבאות בסדרה' ), count( $rows ) - 1 ) ];
             self::send( 'booking_cancelled', $first, [ 'by' => 'owner' ] );

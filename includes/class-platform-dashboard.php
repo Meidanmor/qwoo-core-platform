@@ -58,6 +58,8 @@ class Qwoo_Platform_Dashboard {
     /** action => method. Anything else is refused. */
     const ACTIONS = [
         'overview'        => 'action_overview',
+        // The 15-minute job's sign of life and what is late (Qwoo_Job_Pulse), for the platform's hourly check.
+        'job_pulse'       => 'action_job_pulse',
         'analytics'       => 'action_analytics',
         'growth'          => 'action_growth',
         // Openly Courses (Qwoo_Courses::dashboard): list, get, save, delete, students, enroll, access.
@@ -2609,6 +2611,10 @@ class Qwoo_Platform_Dashboard {
     private static function action_subscriptions( array $params ) {
         $r = Qwoo_Subscriptions::dashboard( $params );
         return is_wp_error( $r ) ? self::bad( $r->get_error_message() ) : $r;
+    }
+
+    private static function action_job_pulse( array $params ) {
+        return Qwoo_Job_Pulse::status();
     }
 
     private static function action_subscriptions_tick( array $params ) {

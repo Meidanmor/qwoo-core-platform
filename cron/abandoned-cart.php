@@ -19,5 +19,7 @@ if ( ! $qwoo_cli && ! hash_equals( qwoo_get_cron_secret(), $_GET['secret'] ?? ''
 
 // Sends what is due (the store also starts runs by itself; this covers quiet times).
 if ( class_exists( 'Qwoo_Push_Engine' ) ) {
+    Qwoo_Job_Pulse::started();
     Qwoo_Push_Engine::tick( 40 );
+    Qwoo_Job_Pulse::finished(); // the platform warns when this is missing for an hour (QP_Job_Watch)
 }

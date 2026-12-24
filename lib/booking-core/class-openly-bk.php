@@ -55,7 +55,7 @@ class Openly_Bk {
     // 1.5.0: who agreed to news and offers, the stop link, what every ad carries.
     use Openly_Bk_News;
 
-    const VERSION     = '1.5.2';
+    const VERSION     = '1.5.3';
     const BUSY_TTL    = 120;
     const UNIT        = 300; // 5 minutes
     const PAY         = [ 'free', 'full', 'deposit', 'there' ];
@@ -1575,7 +1575,7 @@ class Openly_Bk {
         self::refund_all( $b, self::l( 'Booking request declined', 'בקשת התור נדחתה' ) );
         self::pass_return( $b );
         $b = self::booking( $id );
-        if ( $b['email'] !== '' ) self::send( 'booking_declined', $b, [ 'why' => $why ] );
+        if ( self::reachable( $b ) ) self::send( 'booking_declined', $b, [ 'why' => $why ] );
         self::port()->booking_event( $b, 'declined' );
         self::waitlist_freed( (int) $b['service_id'] );
         return true;
@@ -1606,7 +1606,7 @@ class Openly_Bk {
         // A package session goes back (customers can only cancel in time).
         if ( $was_on ) self::pass_return( $b );
         $b = self::booking( $id );
-        if ( $was_on && $tell && $b['email'] !== '' ) self::send( 'booking_cancelled', $b, [ 'by' => $by ] );
+        if ( $was_on && $tell && self::reachable( $b ) ) self::send( 'booking_cancelled', $b, [ 'by' => $by ] );
         if ( $was_on && $by === 'shopper' ) self::send( 'booking_cancelled_team', $b );
         self::port()->booking_event( $b, 'cancelled' );
         if ( $was_on ) self::waitlist_freed( (int) $b['service_id'] );
@@ -1664,7 +1664,7 @@ class Openly_Bk {
         }
         self::cal_sync( $id );
         $b = self::booking( $id );
-        if ( $tell && $b['email'] !== '' ) self::send( 'booking_moved', $b );
+        if ( $tell && self::reachable( $b ) ) self::send( 'booking_moved', $b );
         if ( $by === 'shopper' ) self::send( 'booking_new', $b, [ 'moved' => true ] );
         // The old time is free now.
         self::waitlist_freed( (int) $b['service_id'] );
@@ -1750,7 +1750,7 @@ class Openly_Bk {
         }
         self::cal_sync( $id );
         $b = self::booking( $id );
-        if ( ! empty( $in['tell'] ) && $b['email'] !== '' ) self::send( 'booking_confirmed', $b );
+        if ( ! empty( $in['tell'] ) && self::reachable( $b ) ) self::send( 'booking_confirmed', $b );
         self::port()->booking_event( $b, 'confirmed' );
         return self::owner_view( $b );
     }
@@ -2000,6 +2000,11 @@ class Openly_Bk {
     const TEAM_EMAILS = [ 'booking_new', 'booking_request', 'booking_cancelled_team', 'booking_unconfirmed' ];
 
     /** Sends one of the booking emails (store emails catalog). Team emails also go to the staff member it's with. */
+    /** 1.5.3: a customer with only a phone number is told too (a message, by the owner's channel choice; send() skips the email). */
+    private static function reachable( array $b ): bool {
+        return (string) $b['email'] !== '' || (string) $b['phone'] !== '';
+    }
+
     public static function send( string $id, array $b, array $extra = [] ): void {
         if ( ! self::port()->can_mail() ) return;
         $team = in_array( $id, self::TEAM_EMAILS, true );
@@ -2158,6 +2163,23 @@ class Openly_Bk {
             self::upd( 'bookings', [ 'status' => 'done' ], (int) $b['id'] );
             self::port()->booking_event( array_merge( $b, [ 'status' => 'done' ] ), 'done' );
         }
+    }
+
+    /** 1.5.3: how many reminders should have gone out more than $grace seconds ago and didn't (the platform warns, QP_Job_Watch). */
+    public static function late_reminders( int $grace ): int {
+        if ( ! self::plan_allows() ) return 0;
+        $s = self::settings()['reminders'];
+        $n = 0;
+        foreach ( [ [ 'day', 1, DAY_IN_SECONDS ], [ 'hours2', 2, 2 * HOUR_IN_SECONDS ] ] as [ $key, $bit, $before ] ) {
+            if ( ! $s[ $key ] ) continue;
+            $rows = self::rows(
+                "SELECT created, start_utc FROM {bookings} WHERE status = 'confirmed' AND (email <> '' OR phone <> '') AND (reminded & %d) = 0 AND start_utc > %s AND start_utc <= %s AND {T} LIMIT 200",
+                $bit, self::now(), self::sql_time( time() + $before - $grace )
+            );
+            // Booked after its reminder time: late only once a run had time to see it.
+            foreach ( $rows as $b ) if ( self::ts( $b['created'] ) <= time() - $grace ) $n++;
+        }
+        return $n;
     }
 
     public static function next_due( $due ) {

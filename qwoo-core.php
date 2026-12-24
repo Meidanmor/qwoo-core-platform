@@ -85,6 +85,7 @@ require_once QWOO_PATH . 'includes/class-seo.php';
 require_once QWOO_PATH . 'includes/woocommerce-headless.php';
 require_once QWOO_PATH . 'includes/push-notifications.php';
 require_once QWOO_PATH . 'includes/class-push.php';
+require_once QWOO_PATH . 'includes/class-job-pulse.php';
 require_once QWOO_PATH . 'includes/class-push-engine.php';
 require_once QWOO_PATH . 'includes/class-analytics.php';
 require_once QWOO_PATH . 'includes/class-webhooks.php';

@@ -638,11 +638,11 @@ class Qwoo_Push_Engine {
             // "Notify me" by email (Qwoo_Back_In_Stock), with what's left of the time.
             Qwoo_Back_In_Stock::send_due( $start + $budget );
             // Webhooks, marketing emails and automations, with what's left of the time.
-            do_action( 'qwoo_push_tick', $start + $budget );
+            self::parts( $start + $budget );
             self::finish_sends();
             self::prune();
         } catch ( Throwable $e ) {
-            error_log( '[qwoo push] run: ' . $e->getMessage() );
+            Qwoo_Job_Pulse::failed( 'run', $e );
         } finally {
             delete_option( self::LOCK );
         }
@@ -661,6 +661,22 @@ class Qwoo_Push_Engine {
             if ( $next <= time() ) self::spawn();
         } else {
             delete_transient( self::NEXT );
+        }
+    }
+
+    /** Everything on qwoo_push_tick, each on its own: one that fails never keeps the others (booking reminders) from running. */
+    private static function parts( float $until ): void {
+        global $wp_filter;
+        $hook = $wp_filter['qwoo_push_tick'] ?? null;
+        foreach ( $hook instanceof WP_Hook ? $hook->callbacks : [] as $list ) {
+            foreach ( $list as $cb ) {
+                $f = $cb['function'];
+                try {
+                    call_user_func( $f, $until );
+                } catch ( Throwable $e ) {
+                    Qwoo_Job_Pulse::failed( is_array( $f ) ? ( is_string( $f[0] ) ? $f[0] : get_class( $f[0] ) ) : 'other', $e );
+                }
+            }
         }
     }
 
