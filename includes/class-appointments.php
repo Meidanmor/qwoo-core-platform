@@ -33,8 +33,15 @@ class Qwoo_Appointments extends Openly_Bk {
         add_action( 'init', [ __CLASS__, 'maybe_install' ] );
         add_action( 'qwoo_push_tick', [ __CLASS__, 'tick' ] );
         add_filter( 'qwoo_push_next_due', [ __CLASS__, 'next_due' ] );
+        add_action( 'qwoo_booking_status', [ __CLASS__, 'plan_run' ], 20 );
         add_action( 'deleted_user', [ __CLASS__, 'forget_user' ], 10, 3 );
         add_filter( 'wp_privacy_personal_data_erasers', [ __CLASS__, 'register_eraser' ] );
+    }
+
+    /** A booking was made or changed: the storefront's minute call starts the run when its reminder is due, cron job or not. */
+    public static function plan_run(): void {
+        $next = (int) self::next_due( 0 );
+        if ( $next && class_exists( 'Qwoo_Push_Engine' ) ) Qwoo_Push_Engine::note_due( $next );
     }
 
     /* ---------------- the hidden product behind a paid service ---------------- */

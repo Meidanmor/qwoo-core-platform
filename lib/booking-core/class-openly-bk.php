@@ -55,7 +55,7 @@ class Openly_Bk {
     // 1.5.0: who agreed to news and offers, the stop link, what every ad carries.
     use Openly_Bk_News;
 
-    const VERSION     = '1.5.1';
+    const VERSION     = '1.5.2';
     const BUSY_TTL    = 120;
     const UNIT        = 300; // 5 minutes
     const PAY         = [ 'free', 'full', 'deposit', 'there' ];
@@ -2141,7 +2141,7 @@ class Openly_Bk {
         if ( $s['hours2'] ) $jobs[] = [ 2, 120 ];
         foreach ( $jobs as [ $bit, $minutes ] ) {
             $rows = self::rows(
-                "SELECT * FROM {bookings} WHERE status = 'confirmed' AND email <> '' AND (reminded & %d) = 0 AND start_utc > %s AND start_utc <= %s AND {T} ORDER BY start_utc LIMIT 30",
+                "SELECT * FROM {bookings} WHERE status = 'confirmed' AND (email <> '' OR phone <> '') AND (reminded & %d) = 0 AND start_utc > %s AND start_utc <= %s AND {T} ORDER BY start_utc LIMIT 30",
                 $bit, self::now(), self::sql_time( time() + $minutes * 60 )
             );
             foreach ( $rows as $b ) {
@@ -2167,7 +2167,7 @@ class Openly_Bk {
         if ( $ask ) $cands[] = $ask;
         foreach ( [ [ 'day', 1, DAY_IN_SECONDS ], [ 'hours2', 2, 2 * HOUR_IN_SECONDS ] ] as [ $key, $bit, $before ] ) {
             if ( ! $s[ $key ] ) continue;
-            $first = self::val( "SELECT MIN(start_utc) FROM {bookings} WHERE status = 'confirmed' AND email <> '' AND (reminded & %d) = 0 AND start_utc > %s AND {T}", $bit, self::now() );
+            $first = self::val( "SELECT MIN(start_utc) FROM {bookings} WHERE status = 'confirmed' AND (email <> '' OR phone <> '') AND (reminded & %d) = 0 AND start_utc > %s AND {T}", $bit, self::now() );
             if ( $first ) $cands[] = max( time(), self::ts( $first ) - $before );
         }
         $hold = self::val( "SELECT MIN(hold_until) FROM {bookings} WHERE status IN ('held','pending','requested') AND hold_until IS NOT NULL AND {T}" );

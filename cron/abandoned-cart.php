@@ -9,9 +9,9 @@ if ( $qwoo_cli ) {
     $_SERVER['HTTP_HOST']   = $_SERVER['HTTP_HOST'] ?? 'localhost';
     $_SERVER['REQUEST_URI'] = $_SERVER['REQUEST_URI'] ?? '/';
 }
-// Load WordPress
+// Load WordPress. The push library is loaded by the engine itself (qwoo_push_lib()): a require of its old folder here
+// stopped every run from 2026-11-25 to 2026-12-24, and with it all booking reminders.
 require dirname(__FILE__, 5) . '/wp-load.php'; // navigate up to WP root
-require_once dirname(__FILE__, 2) . '/includes/vendor/autoload.php';
 if ( ! $qwoo_cli && ! hash_equals( qwoo_get_cron_secret(), $_GET['secret'] ?? '' ) ) {
     http_response_code(403);
     exit('Forbidden');
