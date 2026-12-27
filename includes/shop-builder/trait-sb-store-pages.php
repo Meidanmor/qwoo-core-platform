@@ -456,7 +456,8 @@ trait SB_Store_Pages {
             $street,
             trim( (string) get_option( 'woocommerce_store_city' ) ),
             trim( (string) get_option( 'woocommerce_store_postcode' ) ),
-            html_entity_decode( (string) ( $countries[ $country ] ?? $country ), ENT_QUOTES ),
+            // WooCommerce's own names are in English when its Hebrew isn't installed.
+            $country === 'IL' && Qwoo_Store_Language::get() === 'he' ? 'ישראל' : html_entity_decode( (string) ( $countries[ $country ] ?? $country ), ENT_QUOTES ),
         ] ) );
         return [
             'name_plain'  => $name,

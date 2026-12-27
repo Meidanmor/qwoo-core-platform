@@ -436,7 +436,21 @@ trait SB_Sanitizers {
         if ( $value[0] === '#' ) {
             return '#' . preg_replace( '/[^A-Za-z0-9_-]/', '', substr( $value, 1 ) );
         }
-        return esc_url_raw( $value, [ 'http', 'https', 'mailto', 'tel' ] );
+        return self::clean_link( $value );
+    }
+
+    /**
+     * esc_url_raw() for the owner's links. It drops line breaks (%0A), which a WhatsApp link's ready-made message uses:
+     * those are kept, only in the text part of an https link to WhatsApp's own addresses.
+     */
+    private static function clean_link( $value ) {
+        $schemes = [ 'http', 'https', 'mailto', 'tel' ];
+        if ( ! preg_match( '~^(https://(?:wa\.me|api\.whatsapp\.com|web\.whatsapp\.com)/[^?#]*\?)(.+)$~is', $value, $m ) ) {
+            return esc_url_raw( $value, $schemes );
+        }
+        $mark  = 'QwBr' . substr( md5( $value ), 0, 10 );
+        $clean = esc_url_raw( $m[1] . preg_replace( '/%0D%0A|%0A|%0D|\r\n|\n|\r/i', $mark, $m[2] ), $schemes );
+        return str_replace( $mark, '%0A', $clean );
     }
 
     /**

@@ -174,7 +174,7 @@ trait SB_Menus {
         if ( $url[0] === '/' && ( $url[1] ?? '' ) !== '/' ) {
             return mb_substr( preg_replace( '/[\s<>"\'`]/u', '', $url ), 0, 500 );
         }
-        $clean = esc_url_raw( $url, [ 'http', 'https', 'mailto', 'tel' ] );
+        $clean = self::clean_link( $url );
         return mb_substr( $clean, 0, 500 );
     }
 
