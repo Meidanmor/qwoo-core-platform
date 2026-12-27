@@ -555,6 +555,12 @@ class Qwoo_Deals {
                 $from_he = ( $r['get_from'] ?? 'same' ) === 'other' ? ' מהפריטים שנבחרו לקבלה' : '';
                 $en = "Buy {$r['buy']}, get {$r['get']}$from_en $what_en. The discount goes to the " . ( $r['pick'] === 'expensive' ? 'most expensive' : 'cheapest' ) . ' items.';
                 $he = "קונים {$r['buy']}, מקבלים {$r['get']}$from_he $what_he. ההנחה ניתנת על הפריטים ה" . ( $r['pick'] === 'expensive' ? 'יקרים' : 'זולים' ) . ' ביותר.';
+                // From the same items: "buy 5, get 1" starts at 6 in the cart (owners read it as 5; chat 47).
+                if ( ( $r['get_from'] ?? 'same' ) !== 'other' ) {
+                    $set = (int) $r['buy'] + (int) $r['get'];
+                    $en .= " It takes $set items in the cart.";
+                    $he .= " צריך $set פריטים בעגלה.";
+                }
                 break;
             case 'tiers':
                 $parts_en = [];

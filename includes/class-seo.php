@@ -638,10 +638,18 @@ class Qwoo_Seo {
      * What's missing or weak, page by page, as search engines would see it
      * (the same titles and descriptions the storefront sends):
      *   { counts: { error, warn, tip }, checked: { products, categories, pages },
-     *     items: [ { kind: home|product|category|page, id, name, issues: [ { level, text } ] } ] }
-     * Only pages with something to say are listed.
+     *     items: [ { kind: home|product|category|page, id, name, issues: [ { level, text } ] } ],
+     *     own_text_missing: { count, items: [ { kind, id, name, missing: [ title, description ] } ] } }
+     * Only pages with something to say are listed. own_text_missing: shown pages whose SEO title or
+     * description the owner never wrote (the automatic text shows, so it's no issue on the dashboard;
+     * the AI and its SEO worker fill these in). At most 100 listed, count has them all.
      */
     public static function audit(): array {
+        $bare    = [];
+        $own     = static function ( string $kind, $id, string $name, string $title, string $description, bool $shown ) use ( &$bare ) {
+            $missing = array_keys( array_filter( [ 'title' => trim( $title ) === '', 'description' => trim( $description ) === '' ] ) );
+            if ( $shown && $missing ) $bare[] = [ 'kind' => $kind, 'id' => $id, 'name' => $name, 'missing' => $missing ];
+        };
         $entries = []; // [ kind, id, name, title, description, custom description?, extra issues ]
 
         // The homepage.
@@ -672,6 +680,7 @@ class Qwoo_Seo {
             if ( ! $product->get_image_id() && ! $custom['image_id'] ) {
                 $more[] = [ 'warn', 'No photo: products without a photo rarely get clicks.' ];
             }
+            $own( 'product', $product->get_id(), self::plain( $product->get_name() ), $custom['title'], $custom['description'], ! self::is_noindex( $product->get_id() ) );
             $entries[] = [ 'product', $product->get_id(), self::plain( $product->get_name() ), $custom['title'] ?: $defaults['title'], $custom['description'] ?: $defaults['description'], $custom['description'] !== '', self::is_noindex( $product->get_id() ), $more ];
         }
 
@@ -684,6 +693,7 @@ class Qwoo_Seo {
             if ( (int) $term->count === 0 ) {
                 $more[] = [ 'tip', 'No products yet: it stays out of search engines until it has some.' ];
             }
+            $own( 'category', (int) $term->term_id, self::plain( $term->name ), $custom['title'], $custom['description'], (int) $term->count > 0 && ! self::is_noindex( (int) $term->term_id, 'term' ) );
             $entries[] = [ 'category', (int) $term->term_id, self::plain( $term->name ), $custom['title'] ?: $defaults['title'], $custom['description'] ?: $defaults['description'], $custom['description'] !== '', self::is_noindex( (int) $term->term_id, 'term' ), $more ];
         }
 
@@ -702,6 +712,8 @@ class Qwoo_Seo {
                 } elseif ( ( $seo['description'] ?? '' ) === '' && $excerpt === '' ) {
                     $more[] = [ 'warn', 'No description: the page has no text to describe it. Write one in its search listing.' ];
                 }
+                // The home page's texts are the store's own (Settings → SEO), not the page's.
+                $own( 'page', (string) $page['id'], self::plain( $page['title'] ?? '' ), (string) ( $seo['title'] ?? '' ), (string) ( $seo['description'] ?? '' ), empty( $seo['noindex'] ) && ( $page['role'] ?? '' ) !== 'home' );
                 $title       = trim( (string) ( $seo['title'] ?? '' ) ) ?: self::with_pattern( self::plain( $page['title'] ?? '' ) );
                 $description = trim( (string) ( $seo['description'] ?? '' ) ) ?: self::shorten( $excerpt );
                 $entries[]   = [ 'page', (string) $page['id'], self::plain( $page['title'] ?? '' ), $title, $description, ( $seo['description'] ?? '' ) !== '', ! empty( $seo['noindex'] ), $more ];
@@ -757,6 +769,7 @@ class Qwoo_Seo {
             'counts'  => $counts,
             'checked' => [ 'products' => count( $products ), 'categories' => is_wp_error( $terms ) ? 0 : count( $terms ), 'pages' => $pages ],
             'items'   => $items,
+            'own_text_missing' => [ 'count' => count( $bare ), 'items' => array_slice( $bare, 0, 100 ) ],
         ];
     }
 
