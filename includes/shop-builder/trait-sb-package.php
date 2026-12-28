@@ -359,7 +359,7 @@ trait SB_Package {
                 self::save_section_sync( $lang, $sync );
             }
         }
-        if ( isset( $clean['checkout']['allow_signup'] ) ) {
+        if ( QWOO_HAS_SHOP && isset( $clean['checkout']['allow_signup'] ) ) {
             Qwoo_Checkout_Extras::sync_signup( ! empty( $clean['checkout']['allow_signup'] ) );
         }
         self::record_revision( get_option( 'shop_builder_options', [] ) );

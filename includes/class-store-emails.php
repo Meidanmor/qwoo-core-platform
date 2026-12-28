@@ -25,8 +25,11 @@ class Qwoo_Store_Emails {
     private static $final   = null;
 
     /** kind: what the email is about, which decides its blocks, details and button targets. */
+    /** The kinds of email a website has too; the rest are about products, orders and what's sold. */
+    const WEBSITE_KINDS = [ 'booking', 'care' ];
+
     public static function catalog(): array {
-        return [
+        $all = [
             'customer_processing_order' => [ 'name' => 'Order confirmation', 'when' => 'When a payment goes through', 'group' => 'customer', 'kind' => 'order', 'wc' => true ],
             'customer_on_hold_order'    => [ 'name' => 'Order on hold', 'when' => 'When an order waits for payment, like a bank transfer', 'group' => 'customer', 'kind' => 'order', 'wc' => true ],
             'customer_completed_order'  => [ 'name' => 'Order completed', 'when' => 'When you mark an order as completed', 'group' => 'customer', 'kind' => 'order', 'wc' => true ],
@@ -79,6 +82,7 @@ class Qwoo_Store_Emails {
             'low_stock'                 => [ 'name' => 'Low stock', 'when' => 'When a product is running low', 'group' => 'team', 'kind' => 'stock' ],
             'no_stock'                  => [ 'name' => 'Out of stock', 'when' => 'When a product sells out', 'group' => 'team', 'kind' => 'stock' ],
         ];
+        return QWOO_HAS_SHOP ? $all : array_filter( $all, static fn( $d ) => in_array( $d['kind'], self::WEBSITE_KINDS, true ) );
     }
 
     public static function init() {
@@ -501,6 +505,7 @@ class Qwoo_Store_Emails {
         return $urls;
     }
 
+    /** @shop-only the order's date: only with an order. */
     private static function tokens( ?WC_Order $order, $email, array $args ): array {
         $name  = '';
         $last  = '';
@@ -665,7 +670,7 @@ class Qwoo_Store_Emails {
             $ad = (string) ( $args['subject_prefix'] ?? '' );
             if ( $ad !== '' && strpos( $subject, trim( $ad ) ) !== 0 ) $subject = $ad . $subject;
             self::$final = $html;
-            $sent = (bool) WC()->mailer()->send( $to, $subject, $html, self::headers( "Content-Type: text/html\r\n", $id ), $attachments );
+            $sent = qwoo_send_html( $to, $subject, $html, self::headers( "Content-Type: text/html\r\n", $id ), $attachments );
             self::$final = null;
             return $sent;
         } catch ( \Throwable $e ) {
@@ -678,14 +683,14 @@ class Qwoo_Store_Emails {
 
     private static function wc_emails(): array {
         $out = [];
-        foreach ( WC()->mailer()->get_emails() as $email ) {
+        foreach ( function_exists( 'WC' ) ? WC()->mailer()->get_emails() : [] as $email ) {
             $out[ $email->id ] = $email;
         }
         return $out;
     }
 
     public static function overview(): array {
-        $wc   = self::wc_emails();
+        $wc   = self::wc_emails(); // our own method, empty without WooCommerce
         $list = [];
         foreach ( self::catalog() as $id => $def ) {
             if ( ! empty( $def['wc'] ) && ! isset( $wc[ $id ] ) ) continue; // an older WooCommerce doesn't have it
@@ -879,9 +884,9 @@ class Qwoo_Store_Emails {
         return self::overview();
     }
 
-    /** An order to show: the latest real one, or an example that's never saved. */
+    /** An order to show: the latest real one, or an example that's never saved. @shop-only only for the order and review emails, which a website doesn't have (catalog). */
     private static function sample_order(): WC_Order {
-        $latest = wc_get_orders( [ 'limit' => 1, 'type' => 'shop_order', 'status' => array_keys( wc_get_order_statuses() ), 'orderby' => 'date', 'order' => 'DESC' ] );
+        $latest = qwoo_orders( [ 'limit' => 1, 'type' => 'shop_order', 'status' => array_keys( qwoo_order_statuses() ), 'orderby' => 'date', 'order' => 'DESC' ] );
         if ( $latest ) return $latest[0];
         $order = new WC_Order();
         $order->set_billing_first_name( 'Dana' );
@@ -905,7 +910,7 @@ class Qwoo_Store_Emails {
     public static function sample_html( string $id, array $design ): string {
         $home  = class_exists( 'Qwoo_Email_Marketing' ) ? Qwoo_Email_Marketing::front_home() : home_url( '/' ); // sample links go to the storefront, never the backend
         $def   = self::catalog()[ $id ] ?? [ 'kind' => 'order' ];
-        $order = in_array( $def['kind'], [ 'order', 'review' ], true ) ? self::sample_order() : null;
+        $order = QWOO_HAS_SHOP && in_array( $def['kind'], [ 'order', 'review' ], true ) ? self::sample_order() : null;
         $args  = [
             'customer_note' => self::l( 'Your order ships tomorrow morning.', 'ההזמנה תישלח מחר בבוקר.' ),
             'user_login'    => 'dana',
@@ -915,14 +920,14 @@ class Qwoo_Store_Emails {
             'product_url'   => $home,
         ];
         if ( in_array( $def['kind'], [ 'gift', 'gift_notice' ], true ) ) {
-            $args += [ 'recipient_name' => 'Noa', 'recipient_email' => 'noa@example.com', 'sender_name' => self::l( 'Dana and Yoni', 'דנה ויוני' ), 'gift_amount' => html_entity_decode( wp_strip_all_tags( wc_price( 200 ) ), ENT_QUOTES ) ];
+            $args += [ 'recipient_name' => 'Noa', 'recipient_email' => 'noa@example.com', 'sender_name' => self::l( 'Dana and Yoni', 'דנה ויוני' ), 'gift_amount' => html_entity_decode( wp_strip_all_tags( qwoo_price( 200 ) ), ENT_QUOTES ) ];
         }
         if ( $def['kind'] === 'credit' ) {
-            $args += [ 'first_name' => 'Dana', 'credit_amount' => html_entity_decode( wp_strip_all_tags( wc_price( 42.9 ) ), ENT_QUOTES ), 'credit_balance' => html_entity_decode( wp_strip_all_tags( wc_price( 64.5 ) ), ENT_QUOTES ), 'credit_expiry' => wp_date( get_option( 'date_format' ), strtotime( '+12 months' ) ) ];
+            $args += [ 'first_name' => 'Dana', 'credit_amount' => html_entity_decode( wp_strip_all_tags( qwoo_price( 42.9 ) ), ENT_QUOTES ), 'credit_balance' => html_entity_decode( wp_strip_all_tags( qwoo_price( 64.5 ) ), ENT_QUOTES ), 'credit_expiry' => wp_date( get_option( 'date_format' ), strtotime( '+12 months' ) ) ];
         }
         if ( $def['kind'] === 'subscription' ) {
             $soon  = wp_date( get_option( 'date_format' ), strtotime( '+7 days' ) );
-            $args += [ 'first_name' => 'Dana', 'product_name' => self::l( 'Monthly coffee box', 'קופסת קפה חודשית' ), 'sub_amount' => html_entity_decode( wp_strip_all_tags( wc_price( 99 ) ), ENT_QUOTES ), 'sub_period' => self::l( 'a month', 'לחודש' ), 'sub_next_date' => $soon, 'pay_url' => $home,
+            $args += [ 'first_name' => 'Dana', 'product_name' => self::l( 'Monthly coffee box', 'קופסת קפה חודשית' ), 'sub_amount' => html_entity_decode( wp_strip_all_tags( qwoo_price( 99 ) ), ENT_QUOTES ), 'sub_period' => self::l( 'a month', 'לחודש' ), 'sub_next_date' => $soon, 'pay_url' => $home,
                 'sub_next_try' => sprintf( self::l( 'We\'ll try again on %s.', 'ננסה שוב ב־%s.' ), $soon ), 'sub_ends_at' => $soon, 'sub_refund' => '',
                 'sub_cancel_note' => sprintf( self::l( 'You can use it until %s.', 'אפשר להמשיך להשתמש בו עד %s.' ), $soon ) ];
         }
@@ -979,7 +984,7 @@ class Qwoo_Store_Emails {
         $design = is_array( $in['design'] ?? null ) ? Qwoo_Email_Render::clean( $in['design'] ) : self::design_for( $id );
         $list   = array_column( self::overview()['emails'], null, 'id' );
         $row    = $list[ $id ] ?? [];
-        $tokens = [ '{first_name}' => 'Dana', '{last_name}' => 'Levi', '{order_number}' => '1042', '{store_name}' => html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ), '{product_name}' => self::l( 'Example product', 'מוצר לדוגמה' ), '{order_total}' => '', '{order_date}' => '', '{stock}' => '2', '{user_login}' => 'dana', '{customer_note}' => '', '{site_title}' => html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ), '{order_date_short}' => '', '{recipient_name}' => 'Noa', '{recipient_email}' => 'noa@example.com', '{sender_name}' => self::l( 'Dana and Yoni', 'דנה ויוני' ), '{gift_amount}' => html_entity_decode( wp_strip_all_tags( wc_price( 200 ) ), ENT_QUOTES ),
+        $tokens = [ '{first_name}' => 'Dana', '{last_name}' => 'Levi', '{order_number}' => '1042', '{store_name}' => html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ), '{product_name}' => self::l( 'Example product', 'מוצר לדוגמה' ), '{order_total}' => '', '{order_date}' => '', '{stock}' => '2', '{user_login}' => 'dana', '{customer_note}' => '', '{site_title}' => html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ), '{order_date_short}' => '', '{recipient_name}' => 'Noa', '{recipient_email}' => 'noa@example.com', '{sender_name}' => self::l( 'Dana and Yoni', 'דנה ויוני' ), '{gift_amount}' => html_entity_decode( wp_strip_all_tags( qwoo_price( 200 ) ), ENT_QUOTES ),
             '{service_name}' => self::l( 'Cut & blow-dry', 'תספורת ופן' ), '{booking_date}' => wp_date( 'l, j F Y', strtotime( '+2 days' ) ), '{booking_time}' => '10:00', '{booking_place}' => self::l( '12 Herzl St', 'הרצל 12' ), '{customer_name}' => 'Dana Levi', '{course_name}' => self::l( 'Sourdough at home', 'מחמצת בבית' ), '{sub_next_date}' => wp_date( get_option( 'date_format' ), strtotime( '+7 days' ) ) ];
         $subject = strtr( (string) ( ( $row['subject'] ?? '' ) ?: ( $row['default_subject'] ?? '' ) ), $tokens );
         $sent = wp_mail( $to, '[Test] ' . $subject, self::sample_html( $id, $design ), [ 'Content-Type: text/html; charset=UTF-8' ] );

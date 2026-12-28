@@ -23,14 +23,14 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
  */
 trait Qwoo_Platform_Customers {
 
-    private static $customer_roles     = [ 'customer', 'subscriber' ];
-    private static $customer_skip      = [ 'wc-pending', 'wc-failed', 'wc-checkout-draft', 'trash', 'auto-draft', 'draft' ];
-    private static $customer_open      = [ 'processing', 'on-hold' ];
-    private static $customer_notes_key = 'qwoo_customer_notes'; // guests' private notes: md5(email) => text
-    private static $customer_note_meta = '_qwoo_customer_note';  // accounts' private note
-    private static $customer_sorts     = [ 'recent', 'spent', 'orders', 'name' ];
-    private static $customer_filters   = [ 'accounts', 'guests', 'repeat' ];
-    private static $customer_booked    = [ 'requested', 'confirmed', 'done', 'noshow', 'cancelled' ]; // booking statuses that make someone a customer
+    protected static $customer_roles     = [ 'customer', 'subscriber' ];
+    protected static $customer_skip      = [ 'wc-pending', 'wc-failed', 'wc-checkout-draft', 'trash', 'auto-draft', 'draft' ];
+    protected static $customer_open      = [ 'processing', 'on-hold' ];
+    protected static $customer_notes_key = 'qwoo_customer_notes'; // guests' private notes: md5(email) => text
+    protected static $customer_note_meta = '_qwoo_customer_note';  // accounts' private note
+    protected static $customer_sorts     = [ 'recent', 'spent', 'orders', 'name' ];
+    protected static $customer_filters   = [ 'accounts', 'guests', 'repeat' ];
+    protected static $customer_booked    = [ 'requested', 'confirmed', 'done', 'noshow', 'cancelled' ]; // booking statuses that make someone a customer
 
     /* ---------------- dashboard actions ---------------- */
 
@@ -39,7 +39,7 @@ trait Qwoo_Platform_Customers {
      * | repeat, sort: recent | spent | orders | name, per_page (20; up to
      * 500 for the export), bookers: 0 leaves out people who only booked }.
      */
-    private static function action_customers_list( array $params ) {
+    protected static function action_customers_list( array $params ) {
         $page     = max( 1, min( 10000, (int) ( $params['page'] ?? 1 ) ) );
         $per_page = max( 1, min( 500, (int) ( $params['per_page'] ?? 20 ) ) );
         $search   = mb_strtolower( trim( sanitize_text_field( (string) ( $params['search'] ?? '' ) ) ) );
@@ -85,7 +85,7 @@ trait Qwoo_Platform_Customers {
                 'accounts' => count( array_filter( $all, static fn( $c ) => $c['account'] ) ),
                 'bookers'  => $bookers, // people who only booked, shown or not
             ],
-            'currency' => get_woocommerce_currency(),
+            'currency' => qwoo_currency(),
         ];
     }
 
@@ -94,12 +94,12 @@ trait Qwoo_Platform_Customers {
      * dry: 1 = only check }. Someone already here by email or phone is left as they are. Nobody is put on the mailing
      * list. Returns { total, added, exists, bad, ids, rows: [ { status: new | exists | double | bad, problem, name, phone } ] }.
      */
-    private static function action_customers_add( array $params ) {
+    protected static function action_customers_add( array $params ) {
         $rows = is_array( $params['rows'] ?? null ) ? array_slice( array_values( $params['rows'] ), 0, 500 ) : [];
         if ( ! $rows ) {
             return self::bad( 'The list is empty.' );
         }
-        $country = (string) WC()->countries->get_base_country();
+        $country = (string) qwoo_base_country();
         $emails  = [];
         $phones  = [];
         foreach ( self::customer_groups( true ) as $c ) {
@@ -141,7 +141,7 @@ trait Qwoo_Platform_Customers {
      * email, newest first like the list, agreement or not: { country, people: [ { key, name, phone, email } ] }.
      * Read only; the platform sends.
      */
-    private static function action_customers_contacts( array $params ) {
+    protected static function action_customers_contacts( array $params ) {
         $all = array_values( self::customer_groups( true ) );
         usort( $all, static fn( $a, $b ) => ( (int) ( $b['last'] ?? 0 ) <=> (int) ( $a['last'] ?? 0 ) ) ?: strcmp( (string) $a['key'], (string) $b['key'] ) );
         $out = [];
@@ -156,11 +156,11 @@ trait Qwoo_Platform_Customers {
                 break;
             }
         }
-        return [ 'country' => (string) WC()->countries->get_base_country(), 'people' => $out ];
+        return [ 'country' => (string) qwoo_base_country(), 'people' => $out ];
     }
 
     /** { ids }: takes back an import (only people the owner added). Their orders or bookings, if any came since, stay. */
-    private static function action_customers_add_undo( array $params ) {
+    protected static function action_customers_add_undo( array $params ) {
         $gone = Qwoo_Moved_Customers::remove( is_array( $params['ids'] ?? null ) ? array_slice( $params['ids'], 0, 1000 ) : [] );
         // The note that came with them, unless the owner changed it since.
         foreach ( $gone as $row ) {
@@ -172,7 +172,7 @@ trait Qwoo_Platform_Customers {
     }
 
     /** { key }: profile, addresses, private note, totals and orders. */
-    private static function action_customer_get( array $params ) {
+    protected static function action_customer_get( array $params ) {
         $customer = self::find_customer( $params['key'] ?? '' );
         return is_wp_error( $customer ) ? $customer : self::customer_full( $customer );
     }
@@ -185,7 +185,7 @@ trait Qwoo_Platform_Customers {
      * details come from their orders, so only the note changes. The email
      * address isn't changed here (it's how they sign in).
      */
-    private static function action_customer_save( array $params ) {
+    protected static function action_customer_save( array $params ) {
         $customer = self::find_customer( $params['key'] ?? '' );
         if ( is_wp_error( $customer ) ) {
             return $customer;
@@ -209,7 +209,7 @@ trait Qwoo_Platform_Customers {
 
         // Someone on the owner's own list with no order or booking yet: their name, phone and email can be fixed.
         if ( ! empty( $customer['moved'] ) && is_array( $f['person'] ?? null ) && isset( self::customer_groups( true )[ $customer['key'] ] ) ) {
-            $c = Qwoo_Moved_Customers::clean( $f['person'], (string) WC()->countries->get_base_country() );
+            $c = Qwoo_Moved_Customers::clean( $f['person'], (string) qwoo_base_country() );
             if ( trim( (string) ( $f['person']['email'] ?? '' ) ) !== '' && $c['email'] === '' ) {
                 return self::bad( 'Check the email address.' );
             }
@@ -240,7 +240,7 @@ trait Qwoo_Platform_Customers {
 
         // Details (accounts only): saved when sent.
         if ( $customer['account'] && is_array( $f['billing'] ?? null ) ) {
-            $countries = WC()->countries->get_countries();
+            $countries = qwoo_countries();
             $text      = static fn( $value, $max = 200 ) => mb_substr( trim( sanitize_text_field( is_scalar( $value ) ? (string) $value : '' ) ), 0, $max );
             $address   = [];
             foreach ( [ 'billing', 'shipping' ] as $type ) {
@@ -253,14 +253,23 @@ trait Qwoo_Platform_Customers {
                     return self::bad( 'Choose the country from the list.' );
                 }
                 $address[ $type ]['country'] = $country;
-                $states                      = $country !== '' ? WC()->countries->get_states( $country ) : [];
-                if ( $address[ $type ]['state'] !== '' && is_array( $states ) && $states && ! isset( $states[ $address[ $type ]['state'] ] ) ) {
+                $states                      = $country !== '' ? qwoo_states( $country ) : [];
+                if ( $address[ $type ]['state'] !== '' && $states && ! isset( $states[ $address[ $type ]['state'] ] ) ) {
                     return self::bad( 'Choose the state or region from the list.' );
                 }
             }
             $phone = self::clean_phone( $f['phone'] ?? '' );
             if ( $phone === false ) {
                 return self::bad( 'The phone number can have digits, spaces, + ( ) and - only.' );
+            }
+            if ( ! class_exists( 'WC_Customer' ) ) { // a website: the same user fields
+                $meta = [ 'first_name' => $text( $f['first_name'] ?? '', 100 ), 'last_name' => $text( $f['last_name'] ?? '', 100 ) ];
+                foreach ( $address as $type => $values ) {
+                    foreach ( $values as $key => $value ) $meta[ $type . '_' . $key ] = $value;
+                }
+                $meta['billing_phone'] = $phone;
+                foreach ( $meta as $key => $value ) update_user_meta( $customer['user'], $key, wp_slash( $value ) );
+                return self::customer_full( self::find_customer( $customer['key'] ) );
             }
             try {
                 $wc = new WC_Customer( $customer['user'] );
@@ -287,7 +296,7 @@ trait Qwoo_Platform_Customers {
      * while an order still needs shipping (processing or on hold). The
      * platform asks for the owner's password first.
      */
-    private static function action_customer_delete( array $params ) {
+    protected static function action_customer_delete( array $params ) {
         $customer = self::find_customer( $params['key'] ?? '' );
         if ( is_wp_error( $customer ) ) {
             return $customer;
@@ -336,7 +345,7 @@ trait Qwoo_Platform_Customers {
                 Qwoo_Appointments::erase_email( $address );
             }
         }
-        if ( ! class_exists( 'WC_Privacy_Erasers', false ) ) {
+        if ( QWOO_HAS_SHOP && ! class_exists( 'WC_Privacy_Erasers', false ) ) {
             include_once WC_ABSPATH . 'includes/class-wc-privacy-erasers.php';
         }
         foreach ( $orders as $order ) {
@@ -349,9 +358,11 @@ trait Qwoo_Platform_Customers {
         // Their reviews stay, as "Anonymous" (WordPress's own comment eraser).
         wp_comments_personal_data_eraser( $customer['email'], 1 );
         if ( $customer['account'] ) {
-            WC_Privacy_Erasers::customer_data_eraser( $customer['email'], 1 );
-            foreach ( WC_Payment_Tokens::get_customer_tokens( $customer['user'] ) as $token ) {
-                WC_Payment_Tokens::delete( $token->get_id() );
+            if ( QWOO_HAS_SHOP ) {
+                WC_Privacy_Erasers::customer_data_eraser( $customer['email'], 1 );
+                foreach ( WC_Payment_Tokens::get_customer_tokens( $customer['user'] ) as $token ) {
+                    WC_Payment_Tokens::delete( $token->get_id() );
+                }
             }
             require_once ABSPATH . 'wp-admin/includes/user.php';
             wp_delete_user( $customer['user'] );
@@ -374,7 +385,7 @@ trait Qwoo_Platform_Customers {
     }
 
     /** Someone known only by a phone number: their row, what Appointments keeps about them, and their name on past bookings. */
-    private static function erase_moved_phone( array $customer ) {
+    protected static function erase_moved_phone( array $customer ) {
         global $wpdb;
         Qwoo_Moved_Customers::forget( '', (int) $customer['moved'] );
         $where = self::customer_phone_where( (string) $customer['phone'] );
@@ -388,7 +399,7 @@ trait Qwoo_Platform_Customers {
     }
 
     /** SQL for Appointments rows with this phone number and no email ('' when the number is too short to tell by). */
-    private static function customer_phone_where( $phone ) {
+    protected static function customer_phone_where( $phone ) {
         global $wpdb;
         $digits = Qwoo_Moved_Customers::digits( $phone );
         $plain  = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone,'-',''),' ',''),'+',''),'(',''),')',''),'.','')";
@@ -421,13 +432,13 @@ trait Qwoo_Platform_Customers {
     /* ---------------- helpers ---------------- */
 
     /** The list's "bookers" switch: on unless the app sends 0. */
-    private static function customer_with_bookers( array $params ) {
+    protected static function customer_with_bookers( array $params ) {
         $value = $params['bookers'] ?? '1';
         return ! in_array( strtolower( (string) $value ), [ '0', 'false', 'off' ], true ) && $value !== false;
     }
 
     /** The bookings table, or '' while Appointments has never been set up. */
-    private static function customer_bookings_table() {
+    protected static function customer_bookings_table() {
         static $table = null;
         if ( $table === null ) {
             $table = class_exists( 'Qwoo_Appointments' ) && self::export_table_exists( Qwoo_Appointments::bookings_table() ) ? Qwoo_Appointments::bookings_table() : '';
@@ -439,7 +450,7 @@ trait Qwoo_Platform_Customers {
      * Everyone who booked, by email: [ email => { id (latest booking), name,
      * phone, bookings, first, last (when booked, timestamps) } ].
      */
-    private static function booking_people() {
+    protected static function booking_people() {
         static $people = null;
         if ( $people !== null ) {
             return $people;
@@ -472,7 +483,7 @@ trait Qwoo_Platform_Customers {
     }
 
     /** Whether someone has a booking still to come (waiting for the owner or confirmed). */
-    private static function customer_upcoming_bookings( $email, $phone = '' ) {
+    protected static function customer_upcoming_bookings( $email, $phone = '' ) {
         global $wpdb;
         $table = self::customer_bookings_table();
         $where = $email !== '' ? $wpdb->prepare( 'LOWER(email) = %s', mb_strtolower( $email ) ) : self::customer_phone_where( $phone );
@@ -483,7 +494,7 @@ trait Qwoo_Platform_Customers {
     }
 
     /** A customer's latest bookings (by email, and an account's own), newest first, for the customer page. */
-    private static function customer_bookings( array $customer, $limit = 20 ) {
+    protected static function customer_bookings( array $customer, $limit = 20 ) {
         $table = self::customer_bookings_table();
         if ( $table === '' ) {
             return [];
@@ -523,7 +534,7 @@ trait Qwoo_Platform_Customers {
      * Last, people brought over from Openly Bookings who aren't any of these
      * ({ moved: true }, key c<id>).
      */
-    private static function customer_groups( $bookers = false ) {
+    protected static function customer_groups( $bookers = false ) {
         $groups = [];
         $add    = static function ( $key, array $row ) use ( &$groups ) {
             if ( ! isset( $groups[ $key ] ) ) {
@@ -608,7 +619,7 @@ trait Qwoo_Platform_Customers {
             $out[ $key ] = $row + [
                 'orders' => $g['orders'],
                 'paid'   => $g['paid'],
-                'spent'  => round( $g['spent'], wc_get_price_decimals() ),
+                'spent'  => round( $g['spent'], qwoo_decimals() ),
                 'first'  => $g['first'],
                 // Accounts without orders sort by when they joined.
                 'last'   => $g['last'] ?: ( $row['registered'] ?? 0 ),
@@ -684,9 +695,10 @@ trait Qwoo_Platform_Customers {
      * order storage (custom order tables or posts): user_id, email, orders,
      * spent (paid orders minus refunds), first, last (GMT), last_order.
      */
-    private static function customer_order_totals() {
+    protected static function customer_order_totals() {
+        if ( ! QWOO_HAS_SHOP ) return [];
         global $wpdb;
-        $paid = "'" . implode( "','", array_map( static fn( $s ) => esc_sql( 'wc-' . $s ), wc_get_is_paid_statuses() ) ) . "'";
+        $paid = "'" . implode( "','", array_map( static fn( $s ) => esc_sql( 'wc-' . $s ), qwoo_paid_statuses() ) ) . "'";
         $skip = "'" . implode( "','", array_map( 'esc_sql', self::$customer_skip ) ) . "'";
         if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
             $t = OrderUtil::get_table_for_orders();
@@ -721,7 +733,7 @@ trait Qwoo_Platform_Customers {
     }
 
     /** [ order id => { name, phone } ] from the billing details of these orders. */
-    private static function order_contacts( array $ids ) {
+    protected static function order_contacts( array $ids ) {
         global $wpdb;
         $ids = array_values( array_filter( array_map( 'intval', $ids ) ) );
         if ( ! $ids ) {
@@ -750,7 +762,7 @@ trait Qwoo_Platform_Customers {
      * A customer from a key: { key, account, user, email }. A guest key whose
      * email now belongs to an account gives that account.
      */
-    private static function find_customer( $key ) {
+    protected static function find_customer( $key ) {
         $key  = (string) $key;
         $gone = self::error( 'qwoo_dashboard_not_found', 'This customer doesn\'t exist any more.', 404 );
         if ( preg_match( '/^u(\d{1,10})$/', $key, $m ) ) {
@@ -761,7 +773,7 @@ trait Qwoo_Platform_Customers {
             return [ 'key' => 'u' . $user->ID, 'account' => true, 'user' => (int) $user->ID, 'email' => mb_strtolower( $user->user_email ) ];
         }
         if ( preg_match( '/^g(\d{1,10})$/', $key, $m ) ) {
-            $order = wc_get_order( (int) $m[1] );
+            $order = qwoo_order( (int) $m[1] );
             $email = $order && $order->get_type() === 'shop_order' ? mb_strtolower( trim( $order->get_billing_email() ) ) : '';
             if ( $email === '' || $email === 'deleted@site.invalid' ) {
                 return $gone;
@@ -801,25 +813,25 @@ trait Qwoo_Platform_Customers {
     }
 
     /** A customer's orders, newest first: an account's own, plus any placed as a guest with its email. */
-    private static function customer_orders( array $customer, $limit = 100 ) {
+    protected static function customer_orders( array $customer, $limit = 100 ) {
         if ( $customer['email'] === '' && ! $customer['account'] ) {
             return []; // only a phone number: an empty email would match every order without one
         }
-        $args   = [ 'type' => 'shop_order', 'limit' => $limit, 'orderby' => 'date', 'order' => 'DESC', 'status' => array_keys( wc_get_order_statuses() ) ];
+        $args   = [ 'type' => 'shop_order', 'limit' => $limit, 'orderby' => 'date', 'order' => 'DESC', 'status' => array_keys( qwoo_order_statuses() ) ];
         $orders = [];
         if ( $customer['account'] ) {
-            foreach ( wc_get_orders( $args + [ 'customer_id' => $customer['user'] ] ) as $o ) {
+            foreach ( qwoo_orders( $args + [ 'customer_id' => $customer['user'] ] ) as $o ) {
                 $orders[ $o->get_id() ] = $o;
             }
         }
-        foreach ( wc_get_orders( $args + [ 'billing_email' => $customer['email'], 'customer_id' => 0 ] ) as $o ) {
+        foreach ( qwoo_orders( $args + [ 'billing_email' => $customer['email'], 'customer_id' => 0 ] ) as $o ) {
             $orders[ $o->get_id() ] = $o;
         }
         uasort( $orders, static fn( $a, $b ) => $b->get_id() <=> $a->get_id() );
         return array_values( $limit > 0 ? array_slice( $orders, 0, $limit, true ) : $orders );
     }
 
-    private static function customer_full( array $customer ) {
+    protected static function customer_full( array $customer ) {
         $orders = self::customer_orders( $customer );
         $groups = self::customer_groups( true );
         $stats  = $groups[ $customer['key'] ] ?? null;
@@ -833,12 +845,30 @@ trait Qwoo_Platform_Customers {
             }
         }
         $address = static function ( array $fields ) {
-            $text = WC()->countries->get_formatted_address( $fields, "\n" );
+            $text = qwoo_formatted_address( $fields, "\n" );
             return trim( html_entity_decode( wp_strip_all_tags( $text ), ENT_QUOTES ) );
         };
         $fields = [ 'first_name', 'last_name', 'company', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country' ];
 
-        if ( $customer['account'] ) {
+        if ( $customer['account'] && ! class_exists( 'WC_Customer' ) ) { // a website: the same user fields
+            $meta     = static fn( $key ) => (string) get_user_meta( $customer['user'], $key, true );
+            $billing  = [];
+            $shipping = [];
+            foreach ( $fields as $f ) {
+                $billing[ $f ]  = $meta( 'billing_' . $f );
+                $shipping[ $f ] = $meta( 'shipping_' . $f );
+            }
+            $user = get_userdata( $customer['user'] );
+            $data = [
+                'first_name' => $meta( 'first_name' ),
+                'last_name'  => $meta( 'last_name' ),
+                'name'       => trim( ( $meta( 'first_name' ) ?: $billing['first_name'] ) . ' ' . ( $meta( 'last_name' ) ?: $billing['last_name'] ) ),
+                'phone'      => $meta( 'billing_phone' ),
+                'registered' => $user ? (int) strtotime( $user->user_registered . ' UTC' ) : 0,
+                'note'       => $meta( self::$customer_note_meta ),
+                'countries'  => qwoo_countries(),
+            ];
+        } elseif ( $customer['account'] ) {
             $wc       = new WC_Customer( $customer['user'] );
             $billing  = [];
             $shipping = [];
@@ -855,7 +885,7 @@ trait Qwoo_Platform_Customers {
                 'phone'      => $wc->get_billing_phone(),
                 'registered' => $wc->get_date_created() ? $wc->get_date_created()->getTimestamp() : 0,
                 'note'       => (string) get_user_meta( $customer['user'], self::$customer_note_meta, true ),
-                'countries'  => WC()->countries->get_countries(),
+                'countries'  => qwoo_countries(),
             ];
         } else {
             // A guest: the latest order's details.
@@ -903,15 +933,15 @@ trait Qwoo_Platform_Customers {
                 'first'  => $stats['first'] ?? 0,
                 'last'   => $stats['last'] ?? 0,
             ],
-            'orders'        => array_map( [ __CLASS__, 'order_summary' ], $orders ),
+            'orders'        => array_map( [ static::class, 'order_summary' ], $orders ), // the shop's own method; no orders without it
             'bookings'      => self::customer_bookings( $customer ),
             'open_orders'   => $open,
-            'currency'      => get_woocommerce_currency(),
+            'currency'      => qwoo_currency(),
         ];
     }
 
     /** Digits, spaces, + ( ) - and . only; false otherwise. */
-    private static function clean_phone( $phone ) {
+    protected static function clean_phone( $phone ) {
         $phone = trim( is_scalar( $phone ) ? (string) $phone : '' );
         if ( $phone === '' ) {
             return '';
@@ -919,12 +949,12 @@ trait Qwoo_Platform_Customers {
         return preg_match( '/^[\d\s+().\-]{3,30}$/', $phone ) ? $phone : false;
     }
 
-    private static function guest_note( $email ) {
+    protected static function guest_note( $email ) {
         $notes = get_option( self::$customer_notes_key, [] );
         return is_array( $notes ) ? (string) ( $notes[ md5( $email ) ] ?? '' ) : '';
     }
 
-    private static function set_guest_note( $email, $note ) {
+    protected static function set_guest_note( $email, $note ) {
         $notes = get_option( self::$customer_notes_key, [] );
         $notes = is_array( $notes ) ? $notes : [];
         if ( $note === '' ) {

@@ -183,7 +183,7 @@ trait SB_Admin_Fields {
         $products = [];
         if ( $refs['products'] && function_exists( 'wc_get_product' ) ) {
             foreach ( array_keys( $refs['products'] ) as $id ) {
-                $product = wc_get_product( $id );
+                $product = qwoo_product( $id );
                 if ( $product ) $products[ $id ] = $product->get_name();
             }
         }

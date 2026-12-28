@@ -134,7 +134,7 @@ class Qwoo_Custom_Code {
             return $response;
         }
         $data  = $response->get_data();
-        $order = wc_get_order( (int) $m[1] );
+        $order = qwoo_order( (int) $m[1] );
         if ( ! $order || ! is_array( $data['items'] ?? null ) ) return $response;
         foreach ( $data['items'] as $i => $item ) {
             $line = $order->get_item( (int) ( $item['id'] ?? 0 ) );
@@ -296,7 +296,7 @@ class Qwoo_Custom_Code {
             'events_off' => class_exists( 'Qwoo_Events' ) ? (object) Qwoo_Events::payload() : (object) [],
             // The owner's own events (what starts each one, and the tools it goes to).
             'events'     => class_exists( 'Qwoo_Events' ) ? Qwoo_Events::own_payload() : [],
-            'currency'   => function_exists( 'get_woocommerce_currency' ) ? (string) get_woocommerce_currency() : '',
+            'currency'   => function_exists( 'get_woocommerce_currency' ) ? (string) qwoo_currency() : '',
             // Customers → Inbox → Settings: the storefront's Help button (null = off).
             'help'       => class_exists( 'Qwoo_Inbox' ) ? Qwoo_Inbox::help_payload() : null,
             'csp'       => array_map( 'array_keys', $csp ),

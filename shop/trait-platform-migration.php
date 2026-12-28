@@ -24,10 +24,10 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 trait Qwoo_Platform_Migration {
 
-    private static $mig_seconds = 20;
+    protected static $mig_seconds = 20;
 
     /** phase => [ label, part of: always | an option in 'what' ]. Run in this order. */
-    private static $mig_phases = [
+    protected static $mig_phases = [
         'settings'        => [ 'Store settings', 'always' ],
         'remove'          => [ 'Removing the products already here', 'remove_existing' ],
         'attributes'      => [ 'Product options', 'always' ],
@@ -48,10 +48,10 @@ trait Qwoo_Platform_Migration {
         'builder'         => [ 'Store builder', 'builder' ],
     ];
 
-    private static $mig_options = [ 'orders', 'coupons', 'reviews', 'blog', 'remove_existing' ];
+    protected static $mig_options = [ 'orders', 'coupons', 'reviews', 'blog', 'remove_existing' ];
 
     /** WooCommerce settings brought over (the Mover sends the same list; nothing about payments). */
-    private static $mig_settings = [
+    protected static $mig_settings = [
         'woocommerce_store_address', 'woocommerce_store_address_2', 'woocommerce_store_city', 'woocommerce_store_postcode',
         'woocommerce_default_country', 'woocommerce_currency', 'woocommerce_currency_pos', 'woocommerce_price_thousand_sep',
         'woocommerce_price_decimal_sep', 'woocommerce_price_num_decimals', 'woocommerce_weight_unit', 'woocommerce_dimension_unit',
@@ -67,34 +67,34 @@ trait Qwoo_Platform_Migration {
         'woocommerce_ship_to_destination',
     ];
 
-    private static $mig_address_fields = [ 'first_name', 'last_name', 'company', 'address_1', 'address_2', 'city', 'postcode', 'country', 'state', 'email', 'phone' ];
+    protected static $mig_address_fields = [ 'first_name', 'last_name', 'company', 'address_1', 'address_2', 'city', 'postcode', 'country', 'state', 'email', 'phone' ];
 
     /** Shipping methods the dashboard can show; others are listed for the owner to set up again. */
-    private static $mig_methods = [ 'flat_rate', 'free_shipping', 'local_pickup' ];
+    protected static $mig_methods = [ 'flat_rate', 'free_shipping', 'local_pickup' ];
 
     /** Accounts that are never replaced by a customer of the old store. */
-    private static $mig_staff = [ 'administrator', 'shop_manager', 'editor', 'author', 'contributor' ];
+    protected static $mig_staff = [ 'administrator', 'shop_manager', 'editor', 'author', 'contributor' ];
 
     /** @var array The move's state while a run works. */
-    private static $mig = [];
-    private static $mig_cache = [];
-    private static $mig_deadline = 0.0;
-    private static $mig_rated = [];
+    protected static $mig = [];
+    protected static $mig_cache = [];
+    protected static $mig_deadline = 0.0;
+    protected static $mig_rated = [];
 
     /* ---------------- state ---------------- */
 
-    private static function mig_state() {
+    protected static function mig_state() {
         $s = get_option( Qwoo_Migration::OPTION, [] );
         return is_array( $s ) ? $s : [];
     }
 
-    private static function mig_save() {
+    protected static function mig_save() {
         self::$mig['updated'] = time();
         update_option( Qwoo_Migration::OPTION, self::$mig, false );
     }
 
     /** The phases this move runs, in order. */
-    private static function mig_run_phases( array $what ) {
+    protected static function mig_run_phases( array $what ) {
         $out = [];
         // A store file: only the phases of the parts chosen.
         $package = in_array( 'package', $what, true );
@@ -114,7 +114,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** How many items a phase has, from the old site's counts. */
-    private static function mig_total( $phase, array $s ) {
+    protected static function mig_total( $phase, array $s ) {
         $c = (array) ( $s['summary']['counts'] ?? [] );
         switch ( $phase ) {
             case 'settings':
@@ -133,7 +133,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** What the dashboard sees (never the secret). */
-    private static function mig_public( ?array $s = null ) {
+    protected static function mig_public( ?array $s = null ) {
         $s = $s ?? self::mig_state();
         if ( empty( $s['source'] ) ) {
             return [ 'connected' => false, 'status' => 'none', 'existing_products' => self::mig_existing_count() ];
@@ -174,7 +174,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** Products in this store that didn't come from the old one. */
-    private static function mig_existing_count() {
+    protected static function mig_existing_count() {
         global $wpdb;
         return (int) $wpdb->get_var( $wpdb->prepare(
             "SELECT COUNT(*) FROM {$wpdb->posts} p WHERE p.post_type = 'product' AND p.post_status IN ('publish','draft','pending','private')
@@ -183,19 +183,19 @@ trait Qwoo_Platform_Migration {
         ) );
     }
 
-    private static function mig_secret( array $s ) {
+    protected static function mig_secret( array $s ) {
         return Qwoo_Migration::unseal( (string) ( $s['secret'] ?? '' ) );
     }
 
     /* ---------------- dashboard actions ---------------- */
 
-    private static function action_migrate_status( array $params ) {
+    protected static function action_migrate_status( array $params ) {
         $s = self::mig_state();
         return ( $s['source']['kind'] ?? '' ) === 'package' && ( $s['status'] ?? '' ) !== 'running' ? self::mig_public( [] ) : self::mig_public( $s );
     }
 
     /** { code }: connects to the old site and reads what it has. */
-    private static function action_migrate_check( array $params ) {
+    protected static function action_migrate_check( array $params ) {
         $s = self::mig_state();
         if ( ( $s['status'] ?? '' ) === 'running' ) {
             return self::error( 'qwoo_dashboard_busy', 'A move is running. Wait for it to finish, or stop it first.', 409 );
@@ -244,7 +244,7 @@ trait Qwoo_Platform_Migration {
         return self::mig_public( $new );
     }
 
-    private static function mig_clean_summary( array $summary ) {
+    protected static function mig_clean_summary( array $summary ) {
         $site   = (array) $summary['site'];
         $counts = [];
         foreach ( (array) $summary['counts'] as $key => $value ) {
@@ -273,7 +273,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** { what: [...] }: starts the move (or goes on with a stopped one). */
-    private static function action_migrate_start( array $params ) {
+    protected static function action_migrate_start( array $params ) {
         $s = self::mig_state();
         if ( empty( $s['source'] ) || empty( $s['secret'] ) || self::mig_secret( $s ) === '' ) {
             return self::bad( 'Connect your old store first: paste a new code from Openly Mover.' );
@@ -309,7 +309,7 @@ trait Qwoo_Platform_Migration {
         return self::mig_public( $s );
     }
 
-    private static function action_migrate_cancel( array $params ) {
+    protected static function action_migrate_cancel( array $params ) {
         $s = self::mig_state();
         if ( ( $s['status'] ?? '' ) === 'running' ) {
             $s['status'] = 'cancelled';
@@ -319,7 +319,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** Disconnects: the secret is forgotten (what came in stays). */
-    private static function action_migrate_forget( array $params ) {
+    protected static function action_migrate_forget( array $params ) {
         $s = self::mig_state();
         if ( ( $s['status'] ?? '' ) === 'running' ) {
             return self::error( 'qwoo_dashboard_busy', 'Stop the move first.', 409 );
@@ -335,7 +335,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** Works for about $mig_seconds, then answers how far the move is. */
-    private static function action_migrate_run( array $params ) {
+    protected static function action_migrate_run( array $params ) {
         $s = self::mig_state();
         if ( ( $s['status'] ?? '' ) !== 'running' ) {
             return self::mig_public( $s );
@@ -403,7 +403,7 @@ trait Qwoo_Platform_Migration {
         return self::mig_public( self::$mig );
     }
 
-    private static function mig_time_left() {
+    protected static function mig_time_left() {
         return self::$mig_deadline - microtime( true );
     }
 
@@ -412,7 +412,7 @@ trait Qwoo_Platform_Migration {
      * emails (WooCommerce's are switched off, so it doesn't note them as
      * failed), no review requests, no stock, sales or code-use changes.
      */
-    private static function mig_quiet() {
+    protected static function mig_quiet() {
         add_filter( 'pre_wp_mail', '__return_false', 999 );
         Qwoo_Owner_Alerts::mute();
         foreach ( WC()->mailer()->get_emails() as $email ) {
@@ -434,7 +434,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** Imported HTML, cleaned like the dashboard's, without links left empty (e.g. by a gallery shortcode). */
-    private static function mig_html( $html ) {
+    protected static function mig_html( $html ) {
         $html = self::clean_description( (string) $html );
         $html = preg_replace( '#<a\b[^>]*>\s*</a>#i', '', $html );
         $html = preg_replace( '/[ \t]*\n[\s]*/', "\n", $html );
@@ -442,7 +442,7 @@ trait Qwoo_Platform_Migration {
         return trim( $html );
     }
 
-    private static function mig_finish() {
+    protected static function mig_finish() {
         self::$mig['status']   = 'done';
         self::$mig['finished'] = time();
         // New orders are numbered after the old ones.
@@ -475,12 +475,12 @@ trait Qwoo_Platform_Migration {
 
     /* ---------------- helpers ---------------- */
 
-    private static function mig_ref( $old ) {
+    protected static function mig_ref( $old ) {
         return self::$mig['source']['key'] . ':' . (int) $old;
     }
 
     /** Asks the old site for the current phase's next page. */
-    private static function mig_fetch( $type, $limit = 0 ) {
+    protected static function mig_fetch( $type, $limit = 0 ) {
         if ( self::mig_is_package() ) {
             return Qwoo_Store_Package::fetch( $type, (int) ( self::$mig['cursor'] ?? 0 ), $limit );
         }
@@ -491,7 +491,7 @@ trait Qwoo_Platform_Migration {
         return Qwoo_Migration::fetch( self::$mig['source']['endpoint'], $secret, $type, (int) ( self::$mig['cursor'] ?? 0 ), $limit );
     }
 
-    private static function mig_count( $phase, $what ) {
+    protected static function mig_count( $phase, $what ) {
         self::$mig['counts'][ $phase ][ $what ] = (int) ( self::$mig['counts'][ $phase ][ $what ] ?? 0 ) + 1;
         if ( $what !== 'done' ) {
             self::$mig['counts'][ $phase ]['done'] = (int) ( self::$mig['counts'][ $phase ]['done'] ?? 0 ) + 1;
@@ -499,7 +499,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** A problem for the owner (the same text once; 200 at most). */
-    private static function mig_problem( $text ) {
+    protected static function mig_problem( $text ) {
         $text = mb_substr( wp_strip_all_tags( (string) $text ), 0, 300 );
         $list = (array) ( self::$mig['problems'] ?? [] );
         if ( count( $list ) < 200 && ! in_array( $text, $list, true ) ) {
@@ -508,7 +508,7 @@ trait Qwoo_Platform_Migration {
         self::$mig['problems'] = $list;
     }
 
-    private static function mig_note( $text ) {
+    protected static function mig_note( $text ) {
         $list = (array) ( self::$mig['notes'] ?? [] );
         if ( ! in_array( $text, $list, true ) ) {
             $list[] = $text;
@@ -520,7 +520,7 @@ trait Qwoo_Platform_Migration {
      * Goes through the old site's pages of $type, one item at a time, until
      * the time is up. Returns true when the phase is done (or a WP_Error).
      */
-    private static function mig_pages( $type, $phase, callable $each, $limit = 0 ) {
+    protected static function mig_pages( $type, $phase, callable $each, $limit = 0 ) {
         while ( self::mig_time_left() > 3 ) {
             $page = self::mig_fetch( $type, $limit );
             if ( is_wp_error( $page ) ) {
@@ -553,7 +553,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** A post (of $types) brought in from the old ID, or 0. */
-    private static function mig_post( $types, $old ) {
+    protected static function mig_post( $types, $old ) {
         global $wpdb;
         $types = (array) $types;
         $ref   = self::mig_ref( $old );
@@ -569,7 +569,7 @@ trait Qwoo_Platform_Migration {
         return self::$mig_cache[ $key ];
     }
 
-    private static function mig_term( $taxonomy, $old ) {
+    protected static function mig_term( $taxonomy, $old ) {
         global $wpdb;
         if ( ! $old ) {
             return 0;
@@ -586,7 +586,7 @@ trait Qwoo_Platform_Migration {
         return self::$mig_cache[ $key ];
     }
 
-    private static function mig_user( $old ) {
+    protected static function mig_user( $old ) {
         global $wpdb;
         if ( ! $old ) {
             return 0;
@@ -601,7 +601,7 @@ trait Qwoo_Platform_Migration {
         return self::$mig_cache[ $key ];
     }
 
-    private static function mig_comment( $old ) {
+    protected static function mig_comment( $old ) {
         global $wpdb;
         return (int) $wpdb->get_var( $wpdb->prepare(
             "SELECT comment_id FROM {$wpdb->commentmeta} WHERE meta_key = %s AND meta_value = %s LIMIT 1",
@@ -609,12 +609,12 @@ trait Qwoo_Platform_Migration {
         ) );
     }
 
-    private static function mig_hpos() {
+    protected static function mig_hpos() {
         return class_exists( '\Automattic\WooCommerce\Utilities\OrderUtil' ) && \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();
     }
 
     /** An order (or refund, $type) brought in from the old ID, or 0. Works with both order storages. */
-    private static function mig_order( $old, $type = 'shop_order' ) {
+    protected static function mig_order( $old, $type = 'shop_order' ) {
         global $wpdb;
         $ref = self::mig_ref( $old );
         if ( self::mig_hpos() ) {
@@ -628,7 +628,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** The path of an old address, relative to the old site's home ('' when it isn't on it). */
-    private static function mig_old_path( $link ) {
+    protected static function mig_old_path( $link ) {
         $link = (string) $link;
         if ( $link === '' ) {
             return '';
@@ -647,7 +647,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** Remembers an old address when it differs from the storefront's ($new without slashes). */
-    private static function mig_remember_path( $kind, $id, $link, $new ) {
+    protected static function mig_remember_path( $kind, $id, $link, $new ) {
         $old    = self::mig_old_path( $link );
         $update = $kind === 'term' ? 'update_term_meta' : 'update_post_meta';
         $delete = $kind === 'term' ? 'delete_term_meta' : 'delete_post_meta';
@@ -659,7 +659,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** The SEO fields from Yoast / Rank Math, as this store keeps them. */
-    private static function mig_seo( $id, $kind, $seo ) {
+    protected static function mig_seo( $id, $kind, $seo ) {
         $seo = is_array( $seo ) ? $seo : [];
         $c   = [
             'title'       => mb_substr( sanitize_text_field( (string) ( $seo['title'] ?? '' ) ), 0, Qwoo_Seo::MAX_TITLE ),
@@ -678,7 +678,7 @@ trait Qwoo_Platform_Migration {
      * An image from the old site, in this store's media (once per address;
      * resized and cleaned like an upload). Returns its ID, or 0.
      */
-    private static function mig_image( $img ) {
+    protected static function mig_image( $img ) {
         global $wpdb;
         if ( self::mig_is_package() ) {
             if ( is_string( $img ) && preg_match( '/^qwoo-pkg:(\d{1,12})$/', $img, $m ) ) {
@@ -735,18 +735,18 @@ trait Qwoo_Platform_Migration {
         return self::$mig_cache[ $key ] = $id;
     }
 
-    private static function mig_text( $value, $max = 200 ) {
+    protected static function mig_text( $value, $max = 200 ) {
         return mb_substr( sanitize_text_field( is_scalar( $value ) ? (string) $value : '' ), 0, $max );
     }
 
-    private static function mig_num( $value ) {
+    protected static function mig_num( $value ) {
         $value = is_scalar( $value ) ? trim( (string) $value ) : '';
         return $value === '' ? '' : wc_format_decimal( $value );
     }
 
     /* ---------------- settings ---------------- */
 
-    private static function mig_phase_settings() {
+    protected static function mig_phase_settings() {
         $data = self::mig_fetch( 'settings' );
         if ( is_wp_error( $data ) ) {
             return $data;
@@ -833,7 +833,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** A rate already here with the same details (e.g. VAT set at sign-up): its ID, or 0. */
-    private static function mig_same_rate( array $row, array $postcodes, array $cities ) {
+    protected static function mig_same_rate( array $row, array $postcodes, array $cities ) {
         global $wpdb;
         if ( $postcodes || $cities ) {
             return 0;
@@ -845,7 +845,7 @@ trait Qwoo_Platform_Migration {
         ) );
     }
 
-    private static function mig_zone( array $z, array $zones, array $classes ) {
+    protected static function mig_zone( array $z, array $zones, array $classes ) {
         $old  = (int) ( $z['id'] ?? 0 );
         $name = self::mig_text( $z['name'] ?? '', 200 );
         if ( $old === 0 ) {
@@ -920,7 +920,7 @@ trait Qwoo_Platform_Migration {
 
     /* ---------------- products already here ---------------- */
 
-    private static function mig_phase_remove() {
+    protected static function mig_phase_remove() {
         $ids = array_values( (array) ( self::$mig['remove_ids'] ?? [] ) );
         $pos = (int) ( self::$mig['cursor'] ?? 0 );
         while ( $pos < count( $ids ) && self::mig_time_left() > 3 ) {
@@ -947,7 +947,7 @@ trait Qwoo_Platform_Migration {
      * A term from the old site: updated when it came in before, else one with
      * the same slug is used, else it's added. Returns its ID here, or 0.
      */
-    private static function mig_term_item( $taxonomy, array $t, $with_extras = true ) {
+    protected static function mig_term_item( $taxonomy, array $t, $with_extras = true ) {
         if ( self::mig_is_package() ) $t = self::mig_lang_item( 'term', $t );
         $old  = (int) ( $t['id'] ?? 0 );
         $name = trim( wp_specialchars_decode( self::mig_text( $t['name'] ?? '', 200 ), ENT_QUOTES ) );
@@ -1009,10 +1009,10 @@ trait Qwoo_Platform_Migration {
         return $id;
     }
 
-    private static $mig_last_state = 'updated';
+    protected static $mig_last_state = 'updated';
 
     /** Categories and tags, page by page; at the end every category gets its parent. */
-    private static function mig_terms_phase( $type, $taxonomy ) {
+    protected static function mig_terms_phase( $type, $taxonomy ) {
         $done = self::mig_pages( $type, $type, static function ( $t ) use ( $taxonomy ) {
             return self::mig_term_item( $taxonomy, $t ) ? self::$mig_last_state : 'skipped';
         } );
@@ -1033,20 +1033,20 @@ trait Qwoo_Platform_Migration {
         return $done;
     }
 
-    private static function mig_phase_product_cat() {
+    protected static function mig_phase_product_cat() {
         return self::mig_terms_phase( 'product_cat', 'product_cat' );
     }
 
-    private static function mig_phase_product_tag() {
+    protected static function mig_phase_product_tag() {
         return self::mig_terms_phase( 'product_tag', 'product_tag' );
     }
 
-    private static function mig_phase_post_categories() {
+    protected static function mig_phase_post_categories() {
         return self::mig_terms_phase( 'post_categories', 'category' );
     }
 
     /** The shared product options (Size, Color…) and their choices. */
-    private static function mig_phase_attributes() {
+    protected static function mig_phase_attributes() {
         $data = self::mig_fetch( 'attributes' );
         if ( is_wp_error( $data ) ) {
             return $data;
@@ -1103,7 +1103,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** An option's names in other languages from a store file ({ lang: { name } }, any known language). */
-    private static function mig_attr_names( $id, array $input ) {
+    protected static function mig_attr_names( $id, array $input ) {
         if ( ! $id ) return;
         $names = [];
         foreach ( $input as $lang => $v ) {
@@ -1118,7 +1118,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** WooCommerce registers attribute taxonomies on load: one made in this request needs it now. */
-    private static function mig_attribute_taxonomy( $slug ) {
+    protected static function mig_attribute_taxonomy( $slug ) {
         $taxonomy = 'pa_' . $slug;
         if ( ! taxonomy_exists( $taxonomy ) ) {
             register_taxonomy( $taxonomy, [ 'product' ], [ 'hierarchical' => false, 'show_ui' => false, 'query_var' => false, 'rewrite' => false, 'public' => false ] );
@@ -1127,7 +1127,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** A choice of a shared option by slug (added when missing). */
-    private static function mig_attribute_term( $taxonomy, $slug, $name ) {
+    protected static function mig_attribute_term( $taxonomy, $slug, $name ) {
         $slug = sanitize_title( rawurldecode( $slug ) );
         $name = trim( wp_specialchars_decode( sanitize_text_field( $name ), ENT_QUOTES ) ) ?: $slug;
         if ( $slug === '' && $name === '' ) {
@@ -1146,11 +1146,11 @@ trait Qwoo_Platform_Migration {
 
     /* ---------------- products ---------------- */
 
-    private static function mig_phase_products() {
+    protected static function mig_phase_products() {
         return self::mig_pages( 'products', 'products', [ __CLASS__, 'mig_product' ], 10 );
     }
 
-    private static function mig_product( array $p ) {
+    protected static function mig_product( array $p ) {
         if ( self::mig_is_package() ) $p = self::mig_lang_item( 'product', $p );
         $type = (string) ( $p['type'] ?? '' );
         $name = trim( wp_specialchars_decode( self::mig_text( $p['name'] ?? '', 200 ), ENT_QUOTES ) );
@@ -1281,7 +1281,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** Price, stock, size and shipping fields, shared by products and their combinations. */
-    private static function mig_stock_fields( WC_Product $product, array $p, $name ) {
+    protected static function mig_stock_fields( WC_Product $product, array $p, $name ) {
         $sku = self::mig_text( $p['sku'] ?? '', 100 );
         if ( $sku !== '' && ! wc_product_has_unique_sku( $product->get_id(), $sku ) ) {
             self::mig_problem( sprintf( 'The SKU “%s” of “%s” is used by another product here, so it was left empty.', $sku, $name ) );
@@ -1318,7 +1318,7 @@ trait Qwoo_Platform_Migration {
         $product->set_shipping_class_id( $term ? (int) $term->term_id : 0 );
     }
 
-    private static function mig_product_attribute( array $a, $position ) {
+    protected static function mig_product_attribute( array $a, $position ) {
         $name    = self::mig_text( $a['name'] ?? '', 100 );
         $options = array_slice( (array) ( $a['options'] ?? [] ), 0, self::MAX_OPTIONS * 2 );
         $attr    = new WC_Product_Attribute();
@@ -1349,7 +1349,7 @@ trait Qwoo_Platform_Migration {
         return $attr->get_options() ? $attr : null;
     }
 
-    private static function mig_variations( WC_Product $product, array $variations, $name ) {
+    protected static function mig_variations( WC_Product $product, array $variations, $name ) {
         $keep = [];
         foreach ( array_slice( $variations, 0, self::MAX_VARIATIONS * 2 ) as $v ) {
             if ( ! is_array( $v ) || empty( $v['id'] ) ) {
@@ -1390,7 +1390,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** Upsells and cross-sells, now that every product is here. */
-    private static function mig_phase_links() {
+    protected static function mig_phase_links() {
         global $wpdb;
         while ( self::mig_time_left() > 3 ) {
             $ids = array_map( 'intval', $wpdb->get_col( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_qwoo_mig_links' ORDER BY post_id LIMIT 50" ) );
@@ -1416,16 +1416,16 @@ trait Qwoo_Platform_Migration {
 
     /* ---------------- customers ---------------- */
 
-    private static function mig_phase_customers() {
+    protected static function mig_phase_customers() {
         return self::mig_pages( 'customers', 'customers', [ __CLASS__, 'mig_customer' ] );
     }
 
     /** Password hashes WordPress here can check (phpass, bcrypt, WordPress 6.8's, argon2, old md5). */
-    private static function mig_hash_ok( $hash ) {
+    protected static function mig_hash_ok( $hash ) {
         return (bool) preg_match( '/^(\$P\$|\$H\$|\$wp\$2y\$|\$2[aby]\$|\$argon2(i|id)\$)/', $hash ) || (bool) preg_match( '/^[a-f0-9]{32}$/', $hash );
     }
 
-    private static function mig_customer( array $c ) {
+    protected static function mig_customer( array $c ) {
         global $wpdb;
         $email = sanitize_email( (string) ( $c['email'] ?? '' ) );
         if ( ! is_email( $email ) ) {
@@ -1507,11 +1507,11 @@ trait Qwoo_Platform_Migration {
 
     /* ---------------- discount codes ---------------- */
 
-    private static function mig_phase_coupons() {
+    protected static function mig_phase_coupons() {
         return self::mig_pages( 'coupons', 'coupons', [ __CLASS__, 'mig_coupon' ] );
     }
 
-    private static function mig_coupon( array $c ) {
+    protected static function mig_coupon( array $c ) {
         $code = wc_format_coupon_code( self::mig_text( $c['code'] ?? '', 100 ) );
         if ( $code === '' ) {
             return 'skipped';
@@ -1570,7 +1570,7 @@ trait Qwoo_Platform_Migration {
 
     /* ---------------- orders ---------------- */
 
-    private static function mig_phase_orders() {
+    protected static function mig_phase_orders() {
         remove_action( 'woocommerce_order_status_completed', [ 'Qwoo_Reviews', 'schedule_request' ] );
         $done = self::mig_pages( 'orders', 'orders', [ __CLASS__, 'mig_order_item' ], 20 );
         // Each order is copied to the statistics tables as its request ends, and a request of the move
@@ -1584,7 +1584,7 @@ trait Qwoo_Platform_Migration {
     }
 
     /** Tax amounts per rate, with the rates' new IDs. */
-    private static function mig_taxes( $taxes ) {
+    protected static function mig_taxes( $taxes ) {
         $map = (array) ( self::$mig['maps']['tax_rate'] ?? [] );
         $out = [ 'total' => [], 'subtotal' => [] ];
         foreach ( [ 'total', 'subtotal' ] as $k ) {
@@ -1595,7 +1595,7 @@ trait Qwoo_Platform_Migration {
         return $out;
     }
 
-    private static function mig_order_item( array $o ) {
+    protected static function mig_order_item( array $o ) {
         $id       = self::mig_order( $o['id'] );
         $existing = $id ? wc_get_order( $id ) : null;
         $order    = $existing instanceof WC_Order ? $existing : new WC_Order();
@@ -1783,7 +1783,7 @@ trait Qwoo_Platform_Migration {
 
     /* ---------------- reviews ---------------- */
 
-    private static function mig_phase_reviews() {
+    protected static function mig_phase_reviews() {
         $done = self::mig_pages( 'reviews', 'reviews', [ __CLASS__, 'mig_review' ], 100 );
         if ( $done === true && ! empty( self::$mig['counts']['reviews']['created'] ) && ! Qwoo_Reviews::settings()['enabled'] ) {
             Qwoo_Reviews::save_settings( [ 'enabled' => true ] + Qwoo_Reviews::settings() );
@@ -1792,7 +1792,7 @@ trait Qwoo_Platform_Migration {
         return $done;
     }
 
-    private static function mig_review( array $r ) {
+    protected static function mig_review( array $r ) {
         $product = self::mig_post( [ 'product' ], (int) ( $r['product_id'] ?? 0 ) );
         if ( ! $product ) {
             return 'skipped';
@@ -1845,12 +1845,12 @@ trait Qwoo_Platform_Migration {
 
     /* ---------------- blog ---------------- */
 
-    private static function mig_phase_posts() {
+    protected static function mig_phase_posts() {
         return self::mig_pages( 'posts', 'posts', [ __CLASS__, 'mig_post_item' ], 10 );
     }
 
     /** Images in a post's text come into this store's media (the text keeps only those). */
-    private static function mig_content_images( $html ) {
+    protected static function mig_content_images( $html ) {
         $html = (string) $html;
         // Downloaded first, then swapped in (no downloads from inside a regex callback).
         $ids = [];
@@ -1873,7 +1873,7 @@ trait Qwoo_Platform_Migration {
         }, $html );
     }
 
-    private static function mig_post_item( array $p ) {
+    protected static function mig_post_item( array $p ) {
         if ( self::mig_is_package() ) $p = self::mig_lang_item( 'post', $p );
         $title = trim( wp_specialchars_decode( self::mig_text( $p['title'] ?? '', 200 ), ENT_QUOTES ) );
         if ( $title === '' ) {

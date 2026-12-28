@@ -451,7 +451,7 @@ trait SB_Store_Pages {
         $email     = is_email( $email ) ? $email : '';
         $street    = trim( (string) get_option( 'woocommerce_store_address' ) );
         $country   = explode( ':', (string) get_option( 'woocommerce_default_country', '' ) )[0];
-        $countries = function_exists( 'WC' ) && WC()->countries ? WC()->countries->get_countries() : [];
+        $countries = qwoo_countries();
         $address   = $street === '' ? '' : implode( ', ', array_filter( [
             $street,
             trim( (string) get_option( 'woocommerce_store_city' ) ),
@@ -503,10 +503,10 @@ trait SB_Store_Pages {
      */
     private static function fill_brackets( $html, $lang ) {
         $country_code = explode( ':', (string) get_option( 'woocommerce_default_country', '' ) )[0];
-        $countries    = function_exists( 'WC' ) && WC()->countries ? WC()->countries->get_countries() : [];
+        $countries    = qwoo_countries();
         $country      = html_entity_decode( (string) ( $countries[ $country_code ] ?? '' ), ENT_QUOTES );
-        $code         = function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : '';
-        $currencies   = function_exists( 'get_woocommerce_currencies' ) ? get_woocommerce_currencies() : [];
+        $code         = qwoo_currency();
+        $currencies   = qwoo_currencies();
         $currency     = html_entity_decode( (string) ( $currencies[ $code ] ?? $code ), ENT_QUOTES );
         $with_tax     = get_option( 'woocommerce_prices_include_tax' ) === 'yes' || ! ( function_exists( 'wc_tax_enabled' ) && wc_tax_enabled() );
         if ( $lang === 'he' ) {

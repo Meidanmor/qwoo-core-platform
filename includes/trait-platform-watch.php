@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 trait Qwoo_Platform_Watch {
 
-    private static function action_worker_watch( array $params ) {
+    protected static function action_worker_watch( array $params ) {
         $op = (string) ( $params['op'] ?? '' );
         if ( $op === 'stock' ) {
             return self::watch_stock( max( 1, min( 30, (int) ( $params['days'] ?? 7 ) ) ) );
@@ -29,7 +29,7 @@ trait Qwoo_Platform_Watch {
 
     /* ---------------- stock ---------------- */
 
-    private static function watch_stock( int $within ): array {
+    protected static function watch_stock( int $within ): array {
         global $wpdb;
         $since = wp_date( 'Y-m-d', time() - 30 * DAY_IN_SECONDS );
         // Products and variations that track stock, plus products marked "out of stock" by hand.
@@ -78,7 +78,7 @@ trait Qwoo_Platform_Watch {
             if ( ! $out && ( $days === null || $days > $within ) ) {
                 continue;
             }
-            $product = wc_get_product( $id );
+            $product = qwoo_product( $id );
             if ( ! $product || ( $var && ! $product->get_parent_id() ) ) {
                 continue;
             }
@@ -105,7 +105,7 @@ trait Qwoo_Platform_Watch {
 
     /* ---------------- unanswered ---------------- */
 
-    private static function watch_unanswered( int $hours ): array {
+    protected static function watch_unanswered( int $hours ): array {
         global $wpdb;
         $before = gmdate( 'Y-m-d H:i:s', time() - $hours * HOUR_IN_SECONDS );
         $after  = gmdate( 'Y-m-d H:i:s', time() - 30 * DAY_IN_SECONDS );
@@ -153,20 +153,20 @@ trait Qwoo_Platform_Watch {
         return [ 'conversations' => $convs, 'reviews' => $reviews, 'hours' => $hours ];
     }
 
-    private static function watch_first_name( string $name ): string {
+    protected static function watch_first_name( string $name ): string {
         $parts = preg_split( '/\s+/u', trim( $name ), -1, PREG_SPLIT_NO_EMPTY );
         return $parts ? mb_substr( $parts[0], 0, 40 ) : '';
     }
 
     /* ---------------- abandoned carts (growth op carts_report) ---------------- */
 
-    private static function carts_report( array $p ): array {
+    protected static function carts_report( array $p ): array {
         global $wpdb;
         $days  = max( 1, min( 31, (int) ( $p['days'] ?? 7 ) ) );
         $from  = time() - $days * DAY_IN_SECONDS;
         $wait  = class_exists( 'Qwoo_Technical_Settings' ) ? (int) Qwoo_Technical_Settings::get_abandoned_cart_threshold() : 60;
         // Checkouts left without paying: the block checkout keeps each one as a draft order.
-        $drafts = wc_get_orders( [ 'status' => 'checkout-draft', 'limit' => 300, 'date_modified' => '>' . $from, 'orderby' => 'date', 'order' => 'DESC' ] );
+        $drafts = qwoo_orders( [ 'status' => 'checkout-draft', 'limit' => 300, 'date_modified' => '>' . $from, 'orderby' => 'date', 'order' => 'DESC' ] );
         $steps  = [ 'contact' => 0, 'address' => 0, 'payment' => 0 ];
         $value  = 0.0;
         $email  = 0;
@@ -261,7 +261,7 @@ trait Qwoo_Platform_Watch {
         }
         return [
             'days'          => $days,
-            'left'          => [ 'carts' => $count, 'value' => round( $value, 2 ), 'currency' => get_woocommerce_currency(), 'with_email' => $email, 'step' => $steps ],
+            'left'          => [ 'carts' => $count, 'value' => round( $value, 2 ), 'currency' => qwoo_currency(), 'with_email' => $email, 'step' => $steps ],
             'left_note'     => 'Checkouts started and left without paying (a cart counts once it has been quiet ' . $wait . ' minutes). step: contact = left before giving an email, address = before the address, payment = at payment. Carts that never reached the checkout are only in the funnel.',
             'products'      => array_slice( $tops, 0, 10 ),
             'paid_orders'   => $paid,

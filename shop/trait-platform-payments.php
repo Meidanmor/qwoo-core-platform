@@ -19,14 +19,14 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 trait Qwoo_Platform_Payments {
 
-    private static $stripe_plugin = 'woocommerce-gateway-stripe/woocommerce-gateway-stripe.php';
+    protected static $stripe_plugin = 'woocommerce-gateway-stripe/woocommerce-gateway-stripe.php';
 
     /** Payment methods the dashboard manages, besides Stripe. */
-    private static $offline_gateways = [ 'cod', 'bacs' ];
+    protected static $offline_gateways = [ 'cod', 'bacs' ];
 
     /* ---------------- dashboard actions ---------------- */
 
-    private static function action_payments_get() {
+    protected static function action_payments_get() {
         // country: the platform offers local payment providers by the store's country.
         $out = [ 'currency' => get_woocommerce_currency(), 'country' => WC()->countries->get_base_country(), 'https' => wp_is_using_https(), 'stripe' => self::stripe_state() ];
         foreach ( self::$offline_gateways as $id ) {
@@ -43,19 +43,19 @@ trait Qwoo_Platform_Payments {
     }
 
     /** PayPlus's settings (Qwoo_PayPlus::save). The platform asks for the owner's password when the keys change. */
-    private static function action_payplus_save( array $params ) {
+    protected static function action_payplus_save( array $params ) {
         $error = Qwoo_PayPlus::save( $params );
         return $error !== null ? self::bad( $error ) : self::action_payments_get();
     }
 
     /** PayPal's settings (Qwoo_PayPal::save). The platform asks for the owner's password when the keys change. */
-    private static function action_paypal_save( array $params ) {
+    protected static function action_paypal_save( array $params ) {
         $error = Qwoo_PayPal::save( $params );
         return $error !== null ? self::bad( $error ) : self::action_payments_get();
     }
 
     /** Cardcom's settings (Qwoo_Cardcom::save). The platform asks for the owner's password when the details change. */
-    private static function action_cardcom_save( array $params ) {
+    protected static function action_cardcom_save( array $params ) {
         $error = Qwoo_Cardcom::save( $params );
         if ( $error !== null ) {
             return self::bad( $error );
@@ -64,7 +64,7 @@ trait Qwoo_Platform_Payments {
     }
 
     /** Grow's settings (Qwoo_Grow::save). The platform asks for the owner's password when the identifiers change. */
-    private static function action_grow_save( array $params ) {
+    protected static function action_grow_save( array $params ) {
         $error = Qwoo_Grow::save( $params );
         if ( $error !== null ) {
             return self::bad( $error );
@@ -73,7 +73,7 @@ trait Qwoo_Platform_Payments {
     }
 
     /** Settings of cash on delivery or bank transfer (with its accounts). */
-    private static function offline_gateway( $id ) {
+    protected static function offline_gateway( $id ) {
         $gateways = WC()->payment_gateways() ? WC()->payment_gateways()->payment_gateways() : [];
         $gateway  = $gateways[ $id ] ?? null;
         $out      = [
@@ -89,7 +89,7 @@ trait Qwoo_Platform_Payments {
     }
 
     /** { id: cod | bacs, enabled, title, description, instructions, accounts (bacs) }. */
-    private static function action_payment_save( array $params ) {
+    protected static function action_payment_save( array $params ) {
         $id = (string) ( $params['id'] ?? '' );
         if ( ! in_array( $id, self::$offline_gateways, true ) ) {
             return self::bad( 'Unknown payment method.' );
@@ -136,7 +136,7 @@ trait Qwoo_Platform_Payments {
     }
 
     /** Installs and activates the Stripe gateway plugin. */
-    private static function action_stripe_install() {
+    protected static function action_stripe_install() {
         $result = self::as_admin( [ 'Qwoo_Technical_Settings', 'install_stripe_gateway' ] );
         if ( is_wp_error( $result ) ) {
             return self::bad( $result->get_error_message() );
@@ -148,7 +148,7 @@ trait Qwoo_Platform_Payments {
      * Starts "Connect with Stripe": { mode: live | test, return_url } → { url }.
      * return_url must be on the platform this store is connected to.
      */
-    private static function action_stripe_connect_start( array $params ) {
+    protected static function action_stripe_connect_start( array $params ) {
         $ready = self::stripe_ready();
         if ( is_wp_error( $ready ) ) {
             return $ready;
@@ -169,7 +169,7 @@ trait Qwoo_Platform_Payments {
     }
 
     /** Finishes "Connect with Stripe": { state, code, type, mode } from the return address. */
-    private static function action_stripe_connect_finish( array $params ) {
+    protected static function action_stripe_connect_finish( array $params ) {
         $ready = self::stripe_ready();
         if ( is_wp_error( $ready ) ) {
             return $ready;
@@ -200,7 +200,7 @@ trait Qwoo_Platform_Payments {
      * API keys pasted by the owner: { mode, publishable_key, secret_key }.
      * They're checked with Stripe, saved by the plugin, and the webhook is set up.
      */
-    private static function action_stripe_keys( array $params ) {
+    protected static function action_stripe_keys( array $params ) {
         $ready = self::stripe_ready();
         if ( is_wp_error( $ready ) ) {
             return $ready;
@@ -247,7 +247,7 @@ trait Qwoo_Platform_Payments {
     }
 
     /** { enabled, mode }: turns card payments on or off and picks live or test. */
-    private static function action_stripe_settings( array $params ) {
+    protected static function action_stripe_settings( array $params ) {
         $ready = self::stripe_ready();
         if ( is_wp_error( $ready ) ) {
             return $ready;
@@ -265,7 +265,7 @@ trait Qwoo_Platform_Payments {
     }
 
     /** { mode }: removes that mode's keys (and its webhook, by the plugin). */
-    private static function action_stripe_disconnect( array $params ) {
+    protected static function action_stripe_disconnect( array $params ) {
         $ready = self::stripe_ready();
         if ( is_wp_error( $ready ) ) {
             return $ready;
@@ -340,7 +340,7 @@ trait Qwoo_Platform_Payments {
     /* ---------------- helpers ---------------- */
 
     /** The Stripe section of payments_get (no secrets). */
-    private static function stripe_state() {
+    protected static function stripe_state() {
         require_once ABSPATH . 'wp-admin/includes/plugin.php';
         $state = [
             'installed' => array_key_exists( self::$stripe_plugin, get_plugins() ),
@@ -379,16 +379,16 @@ trait Qwoo_Platform_Payments {
     }
 
     /** The plugin's settings (its accessors changed over versions; the option didn't). */
-    private static function stripe_settings() {
+    protected static function stripe_settings() {
         $settings = get_option( 'woocommerce_stripe_settings', [] );
         return is_array( $settings ) ? $settings : [];
     }
 
-    private static function stripe_save_settings( array $settings ) {
+    protected static function stripe_save_settings( array $settings ) {
         update_option( 'woocommerce_stripe_settings', $settings );
     }
 
-    private static function stripe_ready() {
+    protected static function stripe_ready() {
         if ( ! class_exists( 'WC_Stripe' ) || ! class_exists( 'WC_Stripe_Helper' ) ) {
             return self::error( 'qwoo_dashboard_no_stripe', 'Set up card payments first.', 409 );
         }
@@ -396,7 +396,7 @@ trait Qwoo_Platform_Payments {
     }
 
     /** Runs $fn as the site's administrator (the Stripe plugin checks capabilities). */
-    private static function as_admin( callable $fn ) {
+    protected static function as_admin( callable $fn ) {
         $admins = get_users( [ 'role' => 'administrator', 'number' => 1, 'orderby' => 'ID', 'fields' => 'ID' ] );
         if ( ! $admins ) {
             return new WP_Error( 'qwoo_dashboard_no_admin', 'This store has no administrator account.' );
@@ -411,7 +411,7 @@ trait Qwoo_Platform_Payments {
     }
 
     /** True for an address on the platform this store is connected to. */
-    private static function is_platform_url( $url ) {
+    protected static function is_platform_url( $url ) {
         $connection = Qwoo_Platform_Connection::get();
         if ( ! $connection || $url === '' ) {
             return false;
@@ -430,7 +430,7 @@ trait Qwoo_Platform_Payments {
         return false;
     }
 
-    private static function bank_accounts() {
+    protected static function bank_accounts() {
         $out = [];
         foreach ( (array) get_option( 'woocommerce_bacs_accounts', [] ) as $a ) {
             if ( is_array( $a ) ) {
@@ -440,11 +440,11 @@ trait Qwoo_Platform_Payments {
         return $out;
     }
 
-    private static function bank_fields() {
+    protected static function bank_fields() {
         return [ 'account_name', 'account_number', 'bank_name', 'sort_code', 'iban', 'bic' ];
     }
 
-    private static function clean_bank_accounts( $input ) {
+    protected static function clean_bank_accounts( $input ) {
         $out = [];
         foreach ( array_slice( is_array( $input ) ? array_values( $input ) : [], 0, 5 ) as $a ) {
             $a   = is_array( $a ) ? $a : [];

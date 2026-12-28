@@ -404,7 +404,7 @@ class Qwoo_Push {
         $status = '';
         if ( $type === 'order_status' ) {
             $status = preg_replace( '/^wc-/', '', (string) ( $t['status'] ?? '' ) );
-            $known = function_exists( 'wc_get_order_statuses' ) ? array_map( static fn( $k ) => preg_replace( '/^wc-/', '', $k ), array_keys( wc_get_order_statuses() ) ) : [ 'completed' ];
+            $known = function_exists( 'wc_get_order_statuses' ) ? array_map( static fn( $k ) => preg_replace( '/^wc-/', '', $k ), array_keys( qwoo_order_statuses() ) ) : [ 'completed' ];
             if ( ! in_array( $status, $known, true ) ) return [ 'error' => 'Choose the order status.' ];
         }
         $seconds = $type === 'product_view' ? min( 3600, max( 5, absint( $t['seconds'] ?? 30 ) ) ) : 0;
@@ -647,7 +647,7 @@ class Qwoo_Push {
         }
         $statuses = [];
         if ( function_exists( 'wc_get_order_statuses' ) ) {
-            foreach ( wc_get_order_statuses() as $k => $label ) {
+            foreach ( qwoo_order_statuses() as $k => $label ) {
                 $statuses[ preg_replace( '/^wc-/', '', $k ) ] = $label;
             }
         }
@@ -669,7 +669,7 @@ class Qwoo_Push {
             // The Free plan: the dashboard shows an upgrade card (the sold-out form's email part still works).
             'locked' => ! Qwoo_Push_Engine::allowed(),
             'settings' => [ 'ask' => $s['ask'], 'quiet' => $s['quiet'], 'cap' => $s['cap'], 'back_form' => $s['back_form'], 'install' => $s['install'], 'sender' => (string) ( is_array( $tech ) ? ( $tech['push_email'] ?? '' ) : '' ) ],
-            'back_emails' => Qwoo_Back_In_Stock::waiting_count(),
+            'back_emails' => QWOO_HAS_SHOP ? Qwoo_Back_In_Stock::waiting_count() : 0,
             'automations' => $s['automations'],
             'audiences' => Qwoo_Personalization::audiences(),
             'sends' => $sends,
@@ -704,7 +704,7 @@ class Qwoo_Push {
         $id = (int) ( $link['id'] ?? 0 );
         switch ( $link['type'] ?? '' ) {
             case 'product':
-                $p = $id ? wc_get_product( $id ) : null;
+                $p = $id ? qwoo_product( $id ) : null;
                 return $p ? html_entity_decode( $p->get_name(), ENT_QUOTES, 'UTF-8' ) : '';
             case 'category':
                 $t = $id ? get_term( $id, 'product_cat' ) : null;

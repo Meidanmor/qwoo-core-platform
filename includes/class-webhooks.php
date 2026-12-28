@@ -248,17 +248,17 @@ class Qwoo_Webhooks {
     }
 
     public static function on_new_order( $order_id, $order = null ) {
-        $order = $order ?: wc_get_order( $order_id );
+        $order = $order ?: qwoo_order( $order_id );
         if ( $order && $order->get_type() === 'shop_order' && $order->get_status() !== 'checkout-draft' ) self::emit( 'order.created', self::order_data( $order ) );
     }
 
     public static function on_status( $order_id, $from, $to, $order = null ) {
-        $order = $order ?: wc_get_order( $order_id );
+        $order = $order ?: qwoo_order( $order_id );
         if ( ! $order ) return;
         $data = self::order_data( $order ) + [ 'previous_status' => (string) $from ];
         if ( $from === 'checkout-draft' ) self::emit( 'order.created', $data );
         self::emit( 'order.status_changed', $data );
-        $paid = wc_get_is_paid_statuses();
+        $paid = qwoo_paid_statuses();
         if ( in_array( $to, $paid, true ) && ! in_array( $from, $paid, true ) ) self::emit( 'order.paid', $data );
     }
 
@@ -273,8 +273,8 @@ class Qwoo_Webhooks {
     }
 
     public static function on_refund( $order_id, $refund_id ) {
-        $order  = wc_get_order( $order_id );
-        $refund = wc_get_order( $refund_id );
+        $order  = qwoo_order( $order_id );
+        $refund = qwoo_order( $refund_id );
         if ( $order ) self::emit( 'order.refunded', self::order_data( $order ) + [ 'refund_amount' => $refund ? (float) $refund->get_amount() : 0 ] );
     }
 
@@ -289,7 +289,7 @@ class Qwoo_Webhooks {
 
     public static function on_product_new( $id ) {
         self::$products_seen[ $id ] = true;
-        $product = wc_get_product( $id );
+        $product = qwoo_product( $id );
         if ( $product ) self::emit( 'product.created', self::product_data( $product ) );
     }
 
@@ -297,7 +297,7 @@ class Qwoo_Webhooks {
     public static function on_product_update( $id ) {
         if ( isset( self::$products_seen[ $id ] ) ) return;
         self::$products_seen[ $id ] = true;
-        $product = wc_get_product( $id );
+        $product = qwoo_product( $id );
         if ( $product ) self::emit( 'product.updated', self::product_data( $product ) );
     }
 

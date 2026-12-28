@@ -50,7 +50,7 @@ class Qwoo_Owner_Alerts {
         if ( self::$muted || ! in_array( $to, [ 'processing', 'on-hold', 'completed' ], true ) ) {
             return;
         }
-        $order = $order instanceof WC_Order ? $order : wc_get_order( $order_id );
+        $order = $order instanceof WC_Order ? $order : qwoo_order( $order_id );
         if ( ! $order || $order->get_type() !== 'shop_order' || $order->get_meta( self::DONE_META ) ) {
             return;
         }
@@ -132,7 +132,7 @@ class Qwoo_Owner_Alerts {
 
     /** "₪380" as plain text (no HTML, no entities). */
     private static function money( $amount, $currency ) {
-        $html = wc_price( $amount, [ 'currency' => $currency ] );
+        $html = qwoo_price( $amount, [ 'currency' => $currency ] );
         return trim( html_entity_decode( wp_strip_all_tags( $html ), ENT_QUOTES, 'UTF-8' ) );
     }
 

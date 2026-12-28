@@ -77,7 +77,7 @@ class Qwoo_Store_Visibility {
             : [ 'hidden' => false ];
     }
 
-    /** Orders only from the preview link while the store is hidden. */
+    /** Orders only from the preview link while the store is hidden. @shop-only WooCommerce's checkout calls it. */
     public static function check_order( WC_Order $order, WP_REST_Request $request ) {
         if ( self::hidden() && ! self::previewing() ) {
             throw new RouteException( 'qwoo_store_hidden', 'This store isn\'t open yet, so it can\'t take orders.', 403 );

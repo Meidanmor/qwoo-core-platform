@@ -101,7 +101,7 @@ trait SB_Platform {
                 'services'         => class_exists( 'Qwoo_Appointments' ) ? array_map( static fn( $s ) => [ 'id' => (int) $s['id'], 'name' => $s['name'], 'status' => $s['status'],
                         'page_message' => (string) ( $s['page_message'] ?? '' ), 'duration' => (int) $s['duration'], 'price' => (float) $s['price'], 'pay' => (string) $s['pay'],
                         'staff' => array_map( 'intval', (array) $s['staff'] ), 'confirm' => ! empty( $s['confirm']['on'] ), 'place' => (string) ( $s['place']['type'] ?? 'business' ) ], Qwoo_Appointments::services() ) : [],
-                'currency'         => function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : '',
+                'currency'         => function_exists( 'get_woocommerce_currency' ) ? qwoo_currency() : '',
                 // Appointments → Staff: the booking page's Staff layouts.
                 'staff'            => class_exists( 'Qwoo_Appointments' ) ? array_values( array_map( static fn( $p ) => [ 'id' => (int) $p['id'], 'name' => (string) $p['name'], 'status' => (string) $p['status'] ], Qwoo_Appointments::staff_list() ) ) : [],
                 // Analytics → Events: the owner's own events that start with a click on a block.
@@ -268,7 +268,7 @@ trait SB_Platform {
         if ( $sync !== null ) {
             self::save_section_sync( class_exists( 'Qwoo_Store_Language' ) ? Qwoo_Store_Language::get() : 'en', $sync );
         }
-        if ( isset( $input['checkout']['allow_signup'] ) ) {
+        if ( QWOO_HAS_SHOP && isset( $input['checkout']['allow_signup'] ) ) {
             Qwoo_Checkout_Extras::sync_signup( ! empty( $input['checkout']['allow_signup'] ) );
         }
         if ( isset( $input['account']['allow_signup'] ) ) {
@@ -514,7 +514,7 @@ trait SB_Platform {
         $term = mb_substr( sanitize_text_field( (string) $term ), 0, 100 );
         $out  = [];
         if ( $kind === 'products' ) {
-            foreach ( wc_get_products( [ 'limit' => 20, 'status' => 'publish', 's' => $term ] ) as $p ) {
+            foreach ( qwoo_products( [ 'limit' => 20, 'status' => 'publish', 's' => $term ] ) as $p ) {
                 $out[] = [ 'id' => $p->get_id(), 'text' => html_entity_decode( $p->get_name(), ENT_QUOTES ), 'thumb' => (string) wp_get_attachment_image_url( $p->get_image_id(), 'thumbnail' ), 'href' => '/product/' . get_post_field( 'post_name', $p->get_id() ) ];
             }
         } elseif ( $kind === 'blog_categories' ) {
@@ -542,6 +542,7 @@ trait SB_Platform {
      * uses yet are listed too (count 0).
      */
     public static function platform_details() {
+        if ( ! qwoo_shop_on() ) return [];
         global $wpdb;
         $found = [];
         $add   = function ( $key, $label, $global ) use ( &$found ) {

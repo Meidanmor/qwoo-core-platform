@@ -68,7 +68,7 @@ class Qwoo_Push_Engine {
         Qwoo_Email_Marketing::install_tables();
         Qwoo_Automations::install_tables();
         Qwoo_Personalization::install_table();
-        Qwoo_Gift_Cards::install_tables();
+        if ( QWOO_HAS_SHOP ) Qwoo_Gift_Cards::install_tables();
         if ( class_exists( 'Qwoo_Subscriptions' ) ) Qwoo_Subscriptions::install_tables();
         if ( class_exists( 'Qwoo_Deals' ) ) Qwoo_Deals::install_tables();
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
@@ -104,7 +104,7 @@ class Qwoo_Push_Engine {
         UNIQUE KEY sub_product (sub_id, product_id),
         KEY product (product_id)
         ) $charset;" );
-        Qwoo_Back_In_Stock::install_table();
+        if ( QWOO_HAS_SHOP ) Qwoo_Back_In_Stock::install_table();
         if ( class_exists( 'Qwoo_Consent_Log' ) ) Qwoo_Consent_Log::install_table();
     }
 
@@ -204,7 +204,7 @@ class Qwoo_Push_Engine {
         if ( qwoo_push_device_proof( $device, $p ) === 'bad' ) {
             return new WP_REST_Response( [ 'success' => false ], 403 );
         }
-        $item = wc_get_product( $product );
+        $item = qwoo_product( $product );
         if ( ! $item || $item->get_status() !== 'publish' ) return new WP_REST_Response( [ 'success' => false ], 404 );
         $product = $item->get_parent_id() ?: $product;
         global $wpdb;
@@ -314,7 +314,7 @@ class Qwoo_Push_Engine {
 
     public static function on_order_placed( $order ) {
         try {
-            $order = $order instanceof WC_Order ? $order : wc_get_order( $order );
+            $order = $order instanceof WC_Order ? $order : qwoo_order( $order );
             if ( ! $order ) return;
             $sub = self::sub_of_order( $order );
             if ( ! $sub ) return;
@@ -331,7 +331,7 @@ class Qwoo_Push_Engine {
 
     public static function on_order_status( $order_id, $from, $to, $order = null ) {
         try {
-            $order = $order instanceof WC_Order ? $order : wc_get_order( $order_id );
+            $order = $order instanceof WC_Order ? $order : qwoo_order( $order_id );
             if ( ! $order ) return;
             $sub = self::sub_of_order( $order );
             if ( ! $sub ) return;
@@ -344,7 +344,7 @@ class Qwoo_Push_Engine {
     public static function on_stock_status( $product_id, $status, $product = null ) {
         if ( $status !== 'instock' ) return;
         try {
-            $product = $product instanceof WC_Product ? $product : wc_get_product( $product_id );
+            $product = $product instanceof WC_Product ? $product : qwoo_product( $product_id );
             if ( ! $product ) return;
             $id = $product->get_parent_id() ?: $product->get_id();
             global $wpdb;
@@ -430,11 +430,11 @@ class Qwoo_Push_Engine {
         self::after_queue( array_filter( $due ) );
     }
 
-    /** Product / category conditions, for triggers about an order or a product. */
+    /** Product / category conditions, for triggers about an order or a product. @shop-only the categories: only for an order's or a product's ids. */
     private static function item_matches( array $only, array $ctx ): bool {
         if ( ! $only['products'] && ! $only['categories'] ) return true;
         $ids = [];
-        if ( ! empty( $ctx['order'] ) && ( $order = wc_get_order( $ctx['order'] ) ) ) {
+        if ( ! empty( $ctx['order'] ) && ( $order = qwoo_order( $ctx['order'] ) ) ) {
             foreach ( $order->get_items() as $item ) {
                 $ids[] = (int) $item->get_product_id();
             }
@@ -636,7 +636,7 @@ class Qwoo_Push_Engine {
                 self::send_rows( $rows );
             }
             // "Notify me" by email (Qwoo_Back_In_Stock), with what's left of the time.
-            Qwoo_Back_In_Stock::send_due( $start + $budget );
+            if ( QWOO_HAS_SHOP ) Qwoo_Back_In_Stock::send_due( $start + $budget );
             // Webhooks, marketing emails and automations, with what's left of the time.
             self::parts( $start + $budget );
             self::finish_sends();
@@ -653,7 +653,7 @@ class Qwoo_Push_Engine {
             if ( ( $s['status'] ?? '' ) === 'scheduled' && ( ! $next || (int) $s['send_at'] < $next ) ) $next = (int) $s['send_at'];
         }
         // Emails still due (a long list): the next run goes on right away.
-        if ( Qwoo_Back_In_Stock::has_due() ) $next = time();
+        if ( QWOO_HAS_SHOP && Qwoo_Back_In_Stock::has_due() ) $next = time();
         $other = (int) apply_filters( 'qwoo_push_next_due', 0 );
         if ( $other && ( ! $next || $other < $next ) ) $next = $other;
         if ( $next ) {
@@ -874,8 +874,8 @@ class Qwoo_Push_Engine {
         $lang  = in_array( (string) ( $sub['lang'] ?? '' ), $langs, true ) ? $sub['lang'] : $main;
         $builtin = (string) ( $source['builtin'] ?? '' );
 
-        $order = ! empty( $ctx['order'] ) ? wc_get_order( $ctx['order'] ) : null;
-        $product = ! empty( $ctx['product'] ) ? wc_get_product( $ctx['product'] ) : null;
+        $order = ! empty( $ctx['order'] ) ? qwoo_order( $ctx['order'] ) : null;
+        $product = ! empty( $ctx['product'] ) ? qwoo_product( $ctx['product'] ) : null;
         if ( ( ! empty( $ctx['order'] ) && ! $order ) || ( ! empty( $ctx['product'] ) && ( ! $product || $product->get_status() !== 'publish' ) ) ) {
             return null;
         }
@@ -920,13 +920,14 @@ class Qwoo_Push_Engine {
         return false;
     }
 
+    /** @shop-only the price: only with a product. */
     private static function tokens( $order, $product, array $sub ): array {
         $first = '';
         if ( $order ) $first = (string) $order->get_billing_first_name();
         if ( $first === '' && ! empty( $sub['customer_id'] ) ) $first = (string) get_user_meta( (int) $sub['customer_id'], 'first_name', true );
         $price = '';
         if ( $product ) {
-            $price = html_entity_decode( wp_strip_all_tags( wc_price( wc_get_price_to_display( $product ) ) ), ENT_QUOTES, 'UTF-8' );
+            $price = html_entity_decode( wp_strip_all_tags( qwoo_price( wc_get_price_to_display( $product ) ) ), ENT_QUOTES, 'UTF-8' );
             $price = str_replace( "\u{00A0}", ' ', $price );
         }
         $plain = static fn( $s ) => html_entity_decode( wp_strip_all_tags( (string) $s ), ENT_QUOTES, 'UTF-8' );
@@ -950,7 +951,7 @@ class Qwoo_Push_Engine {
                 elseif ( $order ) $path = '/my-account/orders';
                 break;
             case 'product':
-                $p = wc_get_product( (int) $id );
+                $p = qwoo_product( (int) $id );
                 if ( $p ) $path = '/product/' . $p->get_slug();
                 break;
             case 'category':
@@ -1146,11 +1147,11 @@ class Qwoo_Push_Engine {
         $ctx = [];
         $type = $source['trigger']['type'] ?? '';
         if ( in_array( $type, [ 'order_placed', 'order_status' ], true ) ) {
-            $orders = wc_get_orders( [ 'limit' => 1, 'orderby' => 'date', 'order' => 'DESC', 'return' => 'ids' ] );
+            $orders = qwoo_orders( [ 'limit' => 1, 'orderby' => 'date', 'order' => 'DESC', 'return' => 'ids' ] );
             if ( $orders ) $ctx['order'] = (int) $orders[0];
         }
         if ( in_array( $type, [ 'product_sale', 'back_in_stock' ], true ) || ( $source['link']['type'] ?? '' ) === 'item' ) {
-            $products = wc_get_products( [ 'limit' => 1, 'status' => 'publish', 'orderby' => 'date', 'order' => 'DESC', 'return' => 'ids' ] );
+            $products = qwoo_products( [ 'limit' => 1, 'status' => 'publish', 'orderby' => 'date', 'order' => 'DESC', 'return' => 'ids' ] );
             if ( $products ) $ctx['product'] = (int) $products[0];
         }
         $items = [];

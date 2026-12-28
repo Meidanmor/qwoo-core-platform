@@ -66,8 +66,7 @@ class Qwoo_Account_Deletion {
             . '<p>' . esc_html( Qwoo_I18n::t( 'Deleting removes your account, your saved details and your name, email, phone and addresses from your past orders. It can\'t be undone.' ) ) . '</p>'
             . '<p><a href="' . esc_url( $link ) . '" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#b42318;color:#ffffff;text-decoration:none;font-weight:bold;">' . esc_html( Qwoo_I18n::t( 'Delete my account' ) ) . '</a></p>'
             . '<p style="color:#888888;font-size:12px;">' . esc_html( Qwoo_I18n::t( 'The link works for one hour. If you didn\'t ask for this, ignore this email: your account stays as it is.' ) ) . '</p>';
-        $mailer = WC()->mailer();
-        $mailer->send( $user->user_email, Qwoo_I18n::t( 'Confirm deleting your account at {store}', [ 'store' => $store ] ), $mailer->wrap_message( Qwoo_I18n::t( 'Delete your account?' ), $html ) );
+        qwoo_send_simple( $user->user_email, Qwoo_I18n::t( 'Confirm deleting your account at {store}', [ 'store' => $store ] ), Qwoo_I18n::t( 'Delete your account?' ), $html );
 
         return rest_ensure_response( [ 'sent' => true, 'email' => self::masked( $user->user_email ) ] );
     }
@@ -106,7 +105,7 @@ class Qwoo_Account_Deletion {
     }
 
     private static function has_open_orders( $user_id ) {
-        return (bool) wc_get_orders( [ 'customer_id' => $user_id, 'status' => [ 'processing', 'on-hold' ], 'limit' => 1, 'return' => 'ids' ] );
+        return (bool) qwoo_orders( [ 'customer_id' => $user_id, 'status' => [ 'processing', 'on-hold' ], 'limit' => 1, 'return' => 'ids' ] );
     }
 
     private static function open_orders_error() {

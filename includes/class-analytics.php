@@ -108,7 +108,7 @@ class Qwoo_Analytics {
 
     public static function sync_order( int $id ) {
         global $wpdb;
-        $order = wc_get_order( $id );
+        $order = qwoo_order( $id );
         // A refund is its own kind of "order"; its parent gets counted through woocommerce_order_refunded.
         if ( ! $order || $order->get_type() !== 'shop_order' || in_array( $order->get_status(), [ 'trash', 'auto-draft', 'checkout-draft' ], true ) ) {
             self::forget_order( $id );
@@ -117,7 +117,7 @@ class Qwoo_Analytics {
         $created = $order->get_date_created();
         $day     = $created ? wp_date( 'Y-m-d', $created->getTimestamp(), wp_timezone() ) : '';
         $status  = $order->get_status();
-        $paid    = in_array( $status, wc_get_is_paid_statuses(), true ) ? 1 : 0;
+        $paid    = in_array( $status, qwoo_paid_statuses(), true ) ? 1 : 0;
         $name    = trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() );
         $region  = (string) ( $order->get_shipping_city() ?: $order->get_billing_city() );
 
@@ -168,13 +168,13 @@ class Qwoo_Analytics {
         $cursor = get_option( self::FILL_CURSOR, null );
         if ( $state === null || ! is_array( $cursor ) ) {
             // A new copy, or one started by the older oldest-first code: start again from now (copying twice is harmless).
-            $count  = wc_get_orders( [ 'type' => 'shop_order', 'status' => array_keys( wc_get_order_statuses() ), 'limit' => 1, 'return' => 'ids', 'paginate' => true ] );
+            $count  = qwoo_orders( [ 'type' => 'shop_order', 'status' => array_keys( qwoo_order_statuses() ), 'limit' => 1, 'return' => 'ids', 'paginate' => true ] );
             $cursor = [ 'at' => time() + 60, 'done' => 0, 'total' => (int) $count->total ];
             update_option( self::FILL_OPTION, 1, false );
         }
-        $ids = wc_get_orders( [
+        $ids = qwoo_orders( [
             'type'         => 'shop_order',
-            'status'       => array_keys( wc_get_order_statuses() ),
+            'status'       => array_keys( qwoo_order_statuses() ),
             'limit'        => self::FILL_BATCH,
             'date_created' => '<=' . (int) $cursor['at'],
             'orderby'      => 'date',
@@ -184,7 +184,7 @@ class Qwoo_Analytics {
         $oldest = null;
         foreach ( $ids as $id ) {
             self::sync_order( (int) $id );
-            $order   = wc_get_order( $id );
+            $order   = qwoo_order( $id );
             $created = $order ? $order->get_date_created() : null;
             if ( $created ) $oldest = $created->getTimestamp();
         }
@@ -317,7 +317,7 @@ class Qwoo_Analytics {
             // While older orders are still being copied, a period that isn't whole yet would make "vs previous" wrong.
             'ready'     => [ 'current' => $filling >= 100 || self::copied_since( $p['from'] ), 'previous' => $filling >= 100 || self::copied_since( $p['prev_from'] ) ],
             'period'    => $p,
-            'currency'  => get_woocommerce_currency(),
+            'currency'  => qwoo_currency(),
             'timezone'  => wp_timezone_string(),
             'current'   => $current,
             'previous'  => $prior,
@@ -392,6 +392,7 @@ class Qwoo_Analytics {
         return [ 'unique' => count( $people ), 'new' => $new, 'returning' => $back, 'returning_sales' => round( $back_sales, 2 ), 'top' => $top, 'regions' => $regions ];
     }
 
+    /** @shop-only the category names: only for a product that exists. */
     private static function products( string $range ): array {
         global $wpdb;
         $l    = self::lines_table();
@@ -402,7 +403,7 @@ class Qwoo_Analytics {
         $cats = [];
         foreach ( $rows as $row ) {
             $id      = (int) $row['product_id'];
-            $product = $id ? wc_get_product( $id ) : null;
+            $product = $id ? qwoo_product( $id ) : null;
             $sales   = round( (float) $row['net'], 2 );
             $list[]  = [
                 'id'        => $id,
@@ -424,7 +425,7 @@ class Qwoo_Analytics {
         }
 
         $threshold = (int) get_option( 'woocommerce_notify_low_stock_amount', 2 );
-        $low = wc_get_products( [ 'limit' => 20, 'status' => 'publish', 'manage_stock' => true, 'stock_status' => 'instock', 'orderby' => 'meta_value_num', 'meta_key' => '_stock', 'order' => 'ASC' ] );
+        $low = qwoo_products( [ 'limit' => 20, 'status' => 'publish', 'manage_stock' => true, 'stock_status' => 'instock', 'orderby' => 'meta_value_num', 'meta_key' => '_stock', 'order' => 'ASC' ] );
         $low_list = [];
         foreach ( $low as $product ) {
             $stock = $product->get_stock_quantity();

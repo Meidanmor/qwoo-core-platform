@@ -88,7 +88,7 @@ trait SB_Rest {
     private static function first_product_slug() {
         if ( ! function_exists( 'wc_get_products' ) ) return '';
 
-        $products = wc_get_products( [
+        $products = qwoo_products( [
                 'limit'   => 1,
                 'status'  => 'publish',
                 'orderby' => 'date',

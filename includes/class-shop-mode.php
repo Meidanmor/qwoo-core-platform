@@ -56,8 +56,12 @@ class Qwoo_Shop_Mode {
         }
     }
 
-    /** The saved settings, always clean. Default (never saved): selling, accounts on. */
+    /**
+     * The saved settings, always clean. Default (never saved): selling, accounts on.
+     * A website (no shop part) never sells: no product, cart, checkout or account pages, whatever was saved.
+     */
     public static function settings(): array {
+        if ( ! QWOO_HAS_SHOP ) return [ 'sell' => false, 'products' => 'hide', 'addr' => 'notfound', 'accounts' => false, 'texts' => [] ];
         $v     = get_option( self::OPTION, [] );
         $v     = is_array( $v ) ? $v : [];
         $texts = [];
@@ -94,6 +98,7 @@ class Qwoo_Shop_Mode {
 
     /** Settings save, section shop { sell, products, addr, texts } or accounts { accounts }. Returns true or a WP_Error. */
     public static function save( array $v, string $section = 'shop' ) {
+        if ( ! QWOO_HAS_SHOP ) return new WP_Error( 'qwoo_shop_mode', 'This website has no shop.' );
         $s = self::settings();
         if ( $section === 'accounts' ) {
             $s['accounts'] = ! empty( $v['accounts'] );

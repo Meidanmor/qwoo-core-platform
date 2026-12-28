@@ -11,14 +11,14 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 trait Qwoo_Platform_Coupons {
 
-    private static $coupon_types    = [ 'percent', 'fixed_cart', 'fixed_product' ];
-    private static $coupon_filters  = [ 'active', 'paused', 'expired' ];
-    private static $coupon_max_list = 200; // products, categories or emails in one list
+    protected static $coupon_types    = [ 'percent', 'fixed_cart', 'fixed_product' ];
+    protected static $coupon_filters  = [ 'active', 'paused', 'expired' ];
+    protected static $coupon_max_list = 200; // products, categories or emails in one list
 
     /* ---------------- dashboard actions ---------------- */
 
     /** { page, search, filter: '' | active | paused | expired }, 20 a page, newest first. */
-    private static function action_coupons_list( array $params ) {
+    protected static function action_coupons_list( array $params ) {
         $page   = max( 1, min( 1000, (int) ( $params['page'] ?? 1 ) ) );
         $search = mb_substr( sanitize_text_field( (string) ( $params['search'] ?? '' ) ), 0, 100 );
         $filter = in_array( $params['filter'] ?? '', self::$coupon_filters, true ) ? $params['filter'] : '';
@@ -64,7 +64,7 @@ trait Qwoo_Platform_Coupons {
         ];
     }
 
-    private static function action_coupon_get( array $params ) {
+    protected static function action_coupon_get( array $params ) {
         $coupon = self::find_coupon( $params['id'] ?? 0 );
         return is_wp_error( $coupon ) ? $coupon : self::coupon_full( $coupon );
     }
@@ -79,7 +79,7 @@ trait Qwoo_Platform_Coupons {
      * usage_limit, usage_limit_per_user, limit_usage_to_x_items ('' or 0 =
      * no limit). Everything is checked before anything changes.
      */
-    private static function action_coupon_save( array $params ) {
+    protected static function action_coupon_save( array $params ) {
         $f      = is_array( $params['fields'] ?? null ) ? $params['fields'] : [];
         $id     = absint( $params['id'] ?? 0 );
         $coupon = null;
@@ -220,7 +220,7 @@ trait Qwoo_Platform_Coupons {
     }
 
     /** Moves a coupon to the trash (restorable from wp-admin for 30 days). */
-    private static function action_coupon_delete( array $params ) {
+    protected static function action_coupon_delete( array $params ) {
         $coupon = self::find_coupon( $params['id'] ?? 0 );
         if ( is_wp_error( $coupon ) ) {
             return $coupon;
@@ -231,14 +231,14 @@ trait Qwoo_Platform_Coupons {
     }
 
     /** Turns on discount codes at checkout (WooCommerce → Settings → General). */
-    private static function action_coupons_enable() {
+    protected static function action_coupons_enable() {
         update_option( 'woocommerce_enable_coupons', 'yes' );
         return [ 'enabled' => wc_coupons_enabled() ];
     }
 
     /* ---------------- helpers ---------------- */
 
-    private static function find_coupon( $id ) {
+    protected static function find_coupon( $id ) {
         $id = absint( $id );
         if ( ! $id || get_post_type( $id ) !== 'shop_coupon' || ! in_array( get_post_status( $id ), [ 'publish', 'draft', 'pending', 'future', 'private' ], true ) ) {
             return self::error( 'qwoo_dashboard_not_found', 'This discount doesn\'t exist any more.', 404 );
@@ -246,7 +246,7 @@ trait Qwoo_Platform_Coupons {
         return new WC_Coupon( $id );
     }
 
-    private static function coupon_summary( WC_Coupon $c ) {
+    protected static function coupon_summary( WC_Coupon $c ) {
         $expires = $c->get_date_expires();
         return [
             'id'            => $c->get_id(),
@@ -263,7 +263,7 @@ trait Qwoo_Platform_Coupons {
         ];
     }
 
-    private static function coupon_full( WC_Coupon $c ) {
+    protected static function coupon_full( WC_Coupon $c ) {
         $products   = array_merge( $c->get_product_ids(), $c->get_excluded_product_ids() );
         $categories = array_merge( $c->get_product_categories(), $c->get_excluded_product_categories() );
         $labels     = [ 'products' => [], 'categories' => [] ];
@@ -295,7 +295,7 @@ trait Qwoo_Platform_Coupons {
     }
 
     /** Unique ids that pass $exists; null when one doesn't. */
-    private static function coupon_ids( $value, callable $exists ) {
+    protected static function coupon_ids( $value, callable $exists ) {
         $ids = array_values( array_unique( array_filter( array_map( 'absint', is_array( $value ) ? $value : [] ) ) ) );
         if ( count( $ids ) > self::$coupon_max_list ) {
             return null;
@@ -309,7 +309,7 @@ trait Qwoo_Platform_Coupons {
     }
 
     /** Whether a turned-on free shipping method accepts free-shipping codes. */
-    private static function free_shipping_takes_codes() {
+    protected static function free_shipping_takes_codes() {
         $zones = array_map( static fn( $z ) => new WC_Shipping_Zone( $z['id'] ), WC_Shipping_Zones::get_zones() );
         $zones[] = new WC_Shipping_Zone( 0 );
         foreach ( $zones as $zone ) {

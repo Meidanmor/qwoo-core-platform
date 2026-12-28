@@ -30,6 +30,12 @@ add_action('rest_api_init', function () {
 
             $category_param = $request->get_param('category');
 
+            // A website has no products (and not this WooCommerce table).
+            if ( ! QWOO_HAS_SHOP ) {
+                $none = [ 'min_price' => 0.0, 'max_price' => 0.0 ];
+                return ! $category_param ? [ 'global' => $none ] : ( $category_param === 'all' ? [ 'global' => $none, 'categories' => [] ] : $none );
+            }
+
             // ─────────────────────────────────────────
             // GLOBAL SHOP META
             // ─────────────────────────────────────────
@@ -207,7 +213,7 @@ function store_api_get_my_orders() {
     'order' => 'DESC'
   ];
 
-  $orders = wc_get_orders($args);
+  $orders = qwoo_orders($args);
 
   $data = [];
 
@@ -280,7 +286,7 @@ function set_wishlist_products( $wishlist )
 function toggle_wishlist( $request ) {
 
     $product_id = (int) $request->get_param( 'product_id' );
-    $product    = wc_get_product( $product_id );
+    $product    = qwoo_product( $product_id );
 
     if ( ! $product ) {
         return new WP_Error( 'invalid_product', 'Invalid product ID.', [ 'status' => 404 ] );
@@ -308,7 +314,7 @@ function get_wishlist() {
     $products    = [];
 
     foreach ( $product_ids as $id ) {
-        $product = wc_get_product( $id );
+        $product = qwoo_product( $id );
         if ( ! $product ) {
             continue;
         }
@@ -324,7 +330,7 @@ function get_wishlist() {
             }
 
             $parent_id = $product->get_parent_id();
-            $parent = wc_get_product($parent_id);
+            $parent = qwoo_product($parent_id);
             $slug = $parent ? $parent->get_slug(): '';
 
         } else{

@@ -71,18 +71,27 @@ function qwoo_get_cron_url() {
     return add_query_arg( 'secret', qwoo_get_cron_secret(), QWOO_URL . 'cron/abandoned-cart.php' );
 }
 
+/**
+ * Two parts: the base (includes/, lib/, cron/) needs only WordPress and also runs websites without a store; the shop
+ * (shop/) needs WooCommerce. A store has both. A website's package has no shop/ folder and says so with website.txt
+ * (qwoo-dev/tools/pack-base.mjs), so a store with a half-copied plugin fails instead of quietly turning into a website.
+ * The order below matters: it is the order the hooks are added in, so shop files stay in their old places in it.
+ */
+define( 'QWOO_HAS_SHOP', ! is_file( QWOO_PATH . 'website.txt' ) );
+
 // ── Core includes ──
+require_once QWOO_PATH . 'includes/shop-bridge.php';
 require_once QWOO_PATH . 'includes/class-i18n.php';
 require_once QWOO_PATH . 'includes/class-store-language.php';
 require_once QWOO_PATH . 'includes/class-translations.php';
-require_once QWOO_PATH . 'includes/class-swatches.php';
-require_once QWOO_PATH . 'includes/class-attribute-order.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-swatches.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-attribute-order.php';
 require_once QWOO_PATH . 'includes/security.php';
 require_once QWOO_PATH . 'includes/rate-limiter.php';
 require_once QWOO_PATH . 'includes/auth.php';
 require_once QWOO_PATH . 'includes/rest-api.php';
 require_once QWOO_PATH . 'includes/class-seo.php';
-require_once QWOO_PATH . 'includes/woocommerce-headless.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/woocommerce-headless.php';
 require_once QWOO_PATH . 'includes/push-notifications.php';
 require_once QWOO_PATH . 'includes/class-push.php';
 require_once QWOO_PATH . 'includes/class-job-pulse.php';
@@ -92,14 +101,14 @@ require_once QWOO_PATH . 'includes/class-webhooks.php';
 require_once QWOO_PATH . 'includes/class-email-render.php';
 require_once QWOO_PATH . 'includes/class-store-emails.php';
 require_once QWOO_PATH . 'includes/class-email-marketing.php';
-require_once QWOO_PATH . 'includes/class-gift-cards.php';
-require_once QWOO_PATH . 'includes/class-product-list-rules.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-gift-cards.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-product-list-rules.php';
 require_once QWOO_PATH . 'includes/class-automations.php';
 require_once QWOO_PATH . 'includes/class-personalization.php';
-require_once QWOO_PATH . 'includes/class-product-feed.php';
-require_once QWOO_PATH . 'includes/class-back-in-stock.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-product-feed.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-back-in-stock.php';
 require_once QWOO_PATH . 'includes/class-file-trim.php';
-require_once QWOO_PATH . 'includes/class-demo-store.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-demo-store.php';
 require_once QWOO_PATH . 'includes/admin-options.php';
 
 // ── Admin settings ──
@@ -110,58 +119,60 @@ require_once QWOO_PATH . 'includes/class-site-content.php';
 require_once QWOO_PATH . 'includes/class-content-stamp.php';
 require_once QWOO_PATH . 'includes/class-brand-fonts.php';
 require_once QWOO_PATH . 'includes/trait-platform-growth.php';
-require_once QWOO_PATH . 'includes/trait-platform-payments.php';
-require_once QWOO_PATH . 'includes/class-grow.php';
-require_once QWOO_PATH . 'includes/class-cardcom.php';
-require_once QWOO_PATH . 'includes/class-payplus.php';
-require_once QWOO_PATH . 'includes/class-paypal.php';
-require_once QWOO_PATH . 'includes/class-couriers.php';
-require_once QWOO_PATH . 'includes/class-courier-hfd.php';
-require_once QWOO_PATH . 'includes/class-courier-lionwheel.php';
-require_once QWOO_PATH . 'includes/class-courier-israel-post.php';
-require_once QWOO_PATH . 'includes/trait-platform-couriers.php';
-require_once QWOO_PATH . 'includes/trait-platform-coupons.php';
-require_once QWOO_PATH . 'includes/trait-platform-attributes.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/trait-platform-payments.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-grow.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-cardcom.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-payplus.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-paypal.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-couriers.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-courier-hfd.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-courier-lionwheel.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-courier-israel-post.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/trait-platform-couriers.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/trait-platform-coupons.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/trait-platform-attributes.php';
 require_once QWOO_PATH . 'includes/trait-platform-media.php';
 require_once QWOO_PATH . 'includes/class-media-support.php';
 require_once QWOO_PATH . 'includes/class-webp.php';
-require_once QWOO_PATH . 'includes/trait-platform-product-tools.php';
-require_once QWOO_PATH . 'includes/class-product-extras.php';
-require_once QWOO_PATH . 'includes/class-product-fields.php';
-require_once QWOO_PATH . 'includes/class-model-3d.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/trait-platform-product-tools.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-product-extras.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-product-fields.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-model-3d.php';
 // Openly Courses (2026-12-11): courses sold as products, lessons, access, progress.
-require_once QWOO_PATH . 'includes/class-courses.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-courses.php';
 // Subscriptions for any product (2026-12-12): plans per product / variation, renewals as orders, pay links.
-require_once QWOO_PATH . 'includes/class-subscriptions.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-subscriptions.php';
 // Deals (2026-12-14): price rules that apply in the cart by themselves (buy X get Y, steps, bundles, spend and get, free shipping).
-require_once QWOO_PATH . 'includes/class-deals.php';
-require_once QWOO_PATH . 'includes/class-zero-price.php';
-require_once QWOO_PATH . 'includes/class-sample-products.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-deals.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-zero-price.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-sample-products.php';
 require_once QWOO_PATH . 'includes/class-shop-mode.php';
 require_once QWOO_PATH . 'includes/class-accessibility.php';
 require_once QWOO_PATH . 'includes/class-floating-buttons.php';
 require_once QWOO_PATH . 'includes/class-moved-customers.php';
 require_once QWOO_PATH . 'includes/trait-platform-customers.php';
-require_once QWOO_PATH . 'includes/trait-platform-reviews.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/trait-platform-reviews.php';
 require_once QWOO_PATH . 'includes/trait-platform-exports.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/trait-platform-exports-shop.php';
 require_once QWOO_PATH . 'includes/trait-platform-watch.php';
 require_once QWOO_PATH . 'includes/class-owner-alerts.php';
 require_once QWOO_PATH . 'includes/class-inbox.php';
 require_once QWOO_PATH . 'includes/class-appointments.php';
-require_once QWOO_PATH . 'includes/class-appointments-shop.php';
+require_once QWOO_PATH . 'includes/class-appointments-public.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-appointments-shop.php';
 require_once QWOO_PATH . 'includes/class-events.php';
-require_once QWOO_PATH . 'includes/class-reviews.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-reviews.php';
 require_once QWOO_PATH . 'includes/trait-platform-blog.php';
 require_once QWOO_PATH . 'includes/class-migration.php';
-require_once QWOO_PATH . 'includes/trait-platform-migration.php';
-require_once QWOO_PATH . 'includes/class-store-package.php';
-require_once QWOO_PATH . 'includes/class-import-snapshot.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/trait-platform-migration.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-store-package.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-import-snapshot.php';
 require_once QWOO_PATH . 'includes/class-import-lock.php';
-require_once QWOO_PATH . 'includes/trait-platform-package.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/trait-platform-package.php';
 require_once QWOO_PATH . 'includes/class-blog.php';
 require_once QWOO_PATH . 'includes/class-blog-authors.php';
-require_once QWOO_PATH . 'includes/class-checkout-extras.php';
-require_once QWOO_PATH . 'includes/class-cart-extras.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-checkout-extras.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-cart-extras.php';
 require_once QWOO_PATH . 'includes/class-account-signup.php';
 require_once QWOO_PATH . 'includes/class-social-login.php';
 require_once QWOO_PATH . 'includes/class-store-visibility.php';
@@ -170,8 +181,9 @@ require_once QWOO_PATH . 'includes/class-gallery-demo.php';
 require_once QWOO_PATH . 'includes/class-custom-code.php';
 require_once QWOO_PATH . 'includes/class-consent-log.php';
 require_once QWOO_PATH . 'includes/class-account-deletion.php';
-require_once QWOO_PATH . 'includes/class-saved-addresses.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-saved-addresses.php';
 require_once QWOO_PATH . 'includes/class-platform-dashboard.php';
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-platform-dashboard-shop.php';
 require_once QWOO_PATH . 'includes/class-platform-hardening.php';
 require_once QWOO_PATH . 'includes/class-shop-settings.php';
 
@@ -183,4 +195,4 @@ Qwoo_Technical_Settings::restore_client_user_agent();
 // qwoo's messages and emails in the store's language.
 Qwoo_I18n::init();
 Qwoo_Translations::init();
-Qwoo_Attribute_Order::init();
+if ( QWOO_HAS_SHOP ) Qwoo_Attribute_Order::init();

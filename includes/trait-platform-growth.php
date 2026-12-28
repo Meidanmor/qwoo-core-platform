@@ -7,16 +7,18 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 trait Qwoo_Platform_Growth {
 
-    private static function action_growth( array $params ) {
+    protected static function action_growth( array $params ) {
         $result = self::growth_op( $params );
         // The owner sees the reason: the classes say it in a WP_Error.
         return is_wp_error( $result ) ? self::bad( $result->get_error_message() ) : $result;
     }
 
-    private static function growth_op( array $params ) {
+    protected static function growth_op( array $params ) {
         $op = (string) ( $params['op'] ?? '' );
         $p  = is_array( $params['params'] ?? null ) ? $params['params'] : [];
         $id = (int) ( $p['id'] ?? 0 );
+        // Gift cards, deals, cashback and the product feed: a website has none of them.
+        if ( ! QWOO_HAS_SHOP && preg_match( '/^(gc_|deals?_|cb_|feed$)/', $op ) ) return new WP_Error( 'unknown', 'Unknown action.' );
         switch ( $op ) {
             /* What the Marketing overview shows. */
             case 'overview':
@@ -154,7 +156,7 @@ trait Qwoo_Platform_Growth {
                 return Qwoo_Cashback::adjust( (int) $customer['user'], $p, strpos( (string) ( $p['reason'] ?? '' ), 'AI: ' ) === 0 ? 'ai' : 'owner' );
             /* From the platform: a bounce or a complaint (or a gift card email's delivery: ref gc-<id>). */
             case 'email_event':
-                if ( preg_match( '/^gc-\d+$/', (string) ( $p['ref'] ?? '' ) ) ) {
+                if ( QWOO_HAS_SHOP && preg_match( '/^gc-\d+$/', (string) ( $p['ref'] ?? '' ) ) ) {
                     Qwoo_Gift_Cards::email_event( (string) $p['ref'], (string) ( $p['type'] ?? '' ), (string) ( $p['email'] ?? '' ) );
                     return [ 'ok' => true ];
                 }
@@ -225,7 +227,7 @@ trait Qwoo_Platform_Growth {
             case 'flow_test':
                 return Qwoo_Automations::test( sanitize_key( (string) ( $p['id'] ?? '' ) ), (string) ( $p['to'] ?? '' ), (string) ( $p['test_name'] ?? '' ) );
             case 'flows':
-                return [ 'flows' => Qwoo_Automations::overview(), 'allowed' => Qwoo_Automations::allowed(), 'statuses' => array_keys( wc_get_order_statuses() ), 'audiences' => Qwoo_Personalization::audiences(), 'categories' => Qwoo_Personalization::categories() ] + Qwoo_Automations::rule_choices();
+                return [ 'flows' => Qwoo_Automations::overview(), 'allowed' => Qwoo_Automations::allowed(), 'statuses' => array_keys( qwoo_order_statuses() ), 'audiences' => Qwoo_Personalization::audiences(), 'categories' => Qwoo_Personalization::categories() ] + Qwoo_Automations::rule_choices();
             case 'flow_save':
                 return Qwoo_Automations::save( $p );
             case 'flow_delete':
@@ -249,7 +251,7 @@ trait Qwoo_Platform_Growth {
 
             /* Tracked links */
             case 'tracked_links':
-                return [ 'links' => self::tracked_links(), 'results' => self::tracked_results(), 'currency' => get_woocommerce_currency() ];
+                return [ 'links' => self::tracked_links(), 'results' => self::tracked_results(), 'currency' => qwoo_currency() ];
             case 'tracked_links_add':
                 return self::tracked_links_add( (array) ( $p['links'] ?? [] ) );
             case 'tracked_link_delete':
@@ -269,13 +271,13 @@ trait Qwoo_Platform_Growth {
         return new WP_Error( 'unknown', 'Unknown action.' );
     }
 
-    private static function tracked_links(): array {
+    protected static function tracked_links(): array {
         $list = get_option( 'qwoo_tracked_links', [] );
         return is_array( $list ) ? array_values( $list ) : [];
     }
 
     /** Paid orders and net sales of the last 30 days per source / medium / campaign, for the tracked links list. */
-    private static function tracked_results(): array {
+    protected static function tracked_results(): array {
         global $wpdb;
         if ( ! class_exists( 'Qwoo_Analytics' ) ) return [];
         $o    = Qwoo_Analytics::orders_table();
@@ -287,7 +289,7 @@ trait Qwoo_Platform_Growth {
     }
 
     /** One row per platform, newest first. The same address isn't kept twice. */
-    private static function tracked_links_add( array $rows ) {
+    protected static function tracked_links_add( array $rows ) {
         $list = self::tracked_links();
         $seen = array_column( $list, 'url' );
         $new  = [];
@@ -312,7 +314,7 @@ trait Qwoo_Platform_Growth {
         return [ 'links' => $list ];
     }
 
-    private static function growth_overview( array $p ): array {
+    protected static function growth_overview( array $p ): array {
         $campaigns = Qwoo_Email_Marketing::campaigns();
         $totals    = [ 'sent' => 0, 'opened' => 0, 'clicked' => 0, 'orders' => 0, 'sales' => 0.0, 'failed' => 0 ];
         foreach ( $campaigns as $c ) {
@@ -323,7 +325,7 @@ trait Qwoo_Platform_Growth {
             foreach ( [ 'sent', 'opened', 'clicked', 'orders', 'sales' ] as $k ) $totals[ $k ] += $f['results'][ $k ];
         }
         return [
-            'currency'   => get_woocommerce_currency(),
+            'currency'   => qwoo_currency(),
             'counts'     => Qwoo_Email_Marketing::counts(),
             'email'      => $totals,
             'campaigns'  => array_slice( $campaigns, 0, 5 ),

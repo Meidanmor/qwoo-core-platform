@@ -270,11 +270,22 @@ function qwoo_get_me(): WP_REST_Response
 /** The signed-in shopper's own details only; never kept by a browser or a proxy. */
 function qwoo_get_me_details(): WP_REST_Response
 {
+    if (!class_exists('WC_Customer')) { // a website
+        $user = wp_get_current_user();
+        $res  = new WP_REST_Response([
+            'phone'  => (string) get_user_meta($user->ID, 'billing_phone', true),
+            'city'   => (string) get_user_meta($user->ID, 'billing_city', true),
+            'orders' => 0,
+            'since'  => $user->user_registered ? get_date_from_gmt($user->user_registered, 'Y-m-d') : '',
+        ], 200);
+        $res->header('Cache-Control', 'no-store');
+        return $res;
+    }
     $customer = new WC_Customer(get_current_user_id());
     $created  = $customer->get_date_created();
-    $orders   = wc_get_orders([
+    $orders   = qwoo_orders([
         'customer_id' => $customer->get_id(),
-        'status'      => wc_get_is_paid_statuses(),
+        'status'      => qwoo_paid_statuses(),
         'type'        => 'shop_order',
         'limit'       => 1,
         'paginate'    => true,

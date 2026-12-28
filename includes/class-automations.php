@@ -154,7 +154,7 @@ class Qwoo_Automations {
                 if ( ! $rule['ids'] ) return;
                 break;
             case 'coupon_used':
-                $rule['code'] = mb_substr( wc_format_coupon_code( (string) ( $raw['code'] ?? '' ) ), 0, 60 ); // '' = any code
+                $rule['code'] = mb_substr( function_exists( 'wc_format_coupon_code' ) ? wc_format_coupon_code( (string) ( $raw['code'] ?? '' ) ) : '', 0, 60 ); // '' = any code
                 break;
             case 'shipping_method':
                 $rule['method'] = sanitize_key( (string) ( $raw['method'] ?? '' ) );
@@ -195,10 +195,10 @@ class Qwoo_Automations {
     /** What the editor's rule fields choose from: countries and the store's shipping method kinds. */
     public static function rule_choices(): array {
         $methods = [];
-        foreach ( WC()->shipping() ? WC()->shipping()->get_shipping_methods() : [] as $method ) {
+        foreach ( function_exists( 'WC' ) && WC()->shipping() ? WC()->shipping()->get_shipping_methods() : [] as $method ) {
             $methods[] = [ 'id' => (string) $method->id, 'name' => html_entity_decode( wp_strip_all_tags( (string) $method->get_method_title() ), ENT_QUOTES ) ];
         }
-        return [ 'countries' => WC()->countries->get_countries(), 'shipping_methods' => $methods, 'events' => class_exists( 'Qwoo_Events' ) ? (object) Qwoo_Events::names() : (object) [],
+        return [ 'countries' => qwoo_countries(), 'shipping_methods' => $methods, 'events' => class_exists( 'Qwoo_Events' ) ? (object) Qwoo_Events::names() : (object) [],
             // Openly Courses: the courses a course automation can be limited to (only while the store has courses).
             'courses' => class_exists( 'Qwoo_Courses' ) && Qwoo_Courses::on() ? Qwoo_Courses::names() : [] ];
     }
@@ -237,7 +237,7 @@ class Qwoo_Automations {
         }
         if ( strpos( $type, 'subscription_' ) === 0 ) {
             $sp = absint( $in['trigger']['product_id'] ?? 0 );
-            if ( $sp && wc_get_product( $sp ) ) $trigger['product_id'] = $sp;
+            if ( $sp && qwoo_product( $sp ) ) $trigger['product_id'] = $sp;
         }
         if ( strpos( $type, 'course_' ) === 0 ) {
             if ( $type === 'course_idle' ) $trigger['days'] = min( 365, max( 3, (int) ( $in['trigger']['days'] ?? 14 ) ) );
@@ -389,7 +389,7 @@ class Qwoo_Automations {
     }
 
     public static function on_order_status( $order_id, $from, $to, $order = null ) {
-        $order = $order ?: wc_get_order( $order_id );
+        $order = $order ?: qwoo_order( $order_id );
         if ( $order ) self::start( 'order_status', 'st:' . $order->get_id() . ':' . $to, (string) $order->get_billing_email(), (int) $order->get_id(), [ 'status' => (string) $to ] );
     }
 
@@ -522,7 +522,7 @@ class Qwoo_Automations {
             }
             if ( $flow['trigger']['type'] === 'cart_left' ) {
                 $old  = time() - (int) $flow['trigger']['minutes'] * 60;
-                $list = wc_get_orders( [ 'status' => 'checkout-draft', 'limit' => 100, 'date_modified' => ( $old - DAY_IN_SECONDS ) . '...' . $old ] );
+                $list = qwoo_orders( [ 'status' => 'checkout-draft', 'limit' => 100, 'date_modified' => ( $old - DAY_IN_SECONDS ) . '...' . $old ] );
                 foreach ( $list as $order ) {
                     $email = (string) $order->get_billing_email();
                     if ( is_email( $email ) ) self::start( 'cart_left', 'cart:' . $order->get_id(), $email, (int) $order->get_id() );
@@ -570,7 +570,7 @@ class Qwoo_Automations {
         $steps = (array) $flow['steps'];
         // The cart was bought in the meantime: nothing more to remind about.
         if ( $flow['trigger']['type'] === 'cart_left' && (int) $row['order_id'] ) {
-            $order = wc_get_order( (int) $row['order_id'] );
+            $order = qwoo_order( (int) $row['order_id'] );
             if ( ! $order || $order->get_status() !== 'checkout-draft' ) {
                 $wpdb->update( $t, [ 'status' => 'stopped' ], [ 'id' => $row['id'] ] );
                 return;
@@ -603,10 +603,11 @@ class Qwoo_Automations {
         $wpdb->update( $t, [ 'step' => $i, 'status' => 'done' ], [ 'id' => $row['id'] ] );
     }
 
+    /** @shop-only the product and coupon checks: only with an order. */
     private static function passes( array $step, array $row ): bool {
         global $wpdb;
         $o     = Qwoo_Analytics::orders_table();
-        $order = (int) $row['order_id'] ? wc_get_order( (int) $row['order_id'] ) : null;
+        $order = (int) $row['order_id'] ? qwoo_order( (int) $row['order_id'] ) : null;
         $email = strtolower( (string) $row['email'] );
         $is    = ! array_key_exists( 'is', $step ) || ! empty( $step['is'] );
         switch ( $step['check'] ) {
@@ -679,7 +680,7 @@ class Qwoo_Automations {
                 self::push( $step, $row );
                 break;
             case 'webhook':
-                $order = (int) $row['order_id'] ? wc_get_order( (int) $row['order_id'] ) : null;
+                $order = (int) $row['order_id'] ? qwoo_order( (int) $row['order_id'] ) : null;
                 wp_safe_remote_post( $step['url'], [
                     'timeout'     => 8,
                     'redirection' => 0,

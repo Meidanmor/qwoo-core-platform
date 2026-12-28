@@ -8,10 +8,10 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 trait Qwoo_Platform_Blog {
 
-    private static $post_statuses = [ 'draft', 'publish', 'future' ];
+    protected static $post_statuses = [ 'draft', 'publish', 'future' ];
 
     /** { page, search, filter: '' | publish | future | draft, category (id), author (id) }: newest first, 20 a page. */
-    private static function action_posts_list( array $params ) {
+    protected static function action_posts_list( array $params ) {
         $page   = max( 1, min( 1000, (int) ( $params['page'] ?? 1 ) ) );
         $filter = in_array( $params['filter'] ?? '', self::$post_statuses, true ) ? $params['filter'] : self::$post_statuses;
         $args   = [
@@ -46,7 +46,7 @@ trait Qwoo_Platform_Blog {
         ];
     }
 
-    private static function action_post_get( array $params ) {
+    protected static function action_post_get( array $params ) {
         $post = self::find_post( $params['id'] ?? 0 );
         return is_wp_error( $post ) ? $post : self::post_full( $post );
     }
@@ -57,7 +57,7 @@ trait Qwoo_Platform_Blog {
      * future), date (YYYY-MM-DDTHH:MM in the store's time zone, for future),
      * slug, image_id (the cover), category_ids, seo.
      */
-    private static function action_post_save( array $params ) {
+    protected static function action_post_save( array $params ) {
         $f    = is_array( $params['fields'] ?? null ) ? $params['fields'] : [];
         $id   = absint( $params['id'] ?? 0 );
         $post = null;
@@ -175,7 +175,7 @@ trait Qwoo_Platform_Blog {
     }
 
     /** A draft copy of a post ("… (Copy)"): text, summary, cover and categories; not its address or search listing. */
-    private static function action_post_duplicate( array $params ) {
+    protected static function action_post_duplicate( array $params ) {
         $post = self::find_post( $params['id'] ?? 0 );
         if ( is_wp_error( $post ) ) {
             return $post;
@@ -205,7 +205,7 @@ trait Qwoo_Platform_Blog {
     }
 
     /** Moves a post to the trash (restorable from wp-admin for 30 days). */
-    private static function action_post_delete( array $params ) {
+    protected static function action_post_delete( array $params ) {
         $post = self::find_post( $params['id'] ?? 0 );
         if ( is_wp_error( $post ) ) {
             return $post;
@@ -214,12 +214,12 @@ trait Qwoo_Platform_Blog {
         return [ 'deleted' => $post->ID ];
     }
 
-    private static function action_blog_categories() {
+    protected static function action_blog_categories() {
         return [ 'items' => self::blog_category_list() ];
     }
 
     /** { id (none: new), name, slug, description }. */
-    private static function action_blog_category_save( array $params ) {
+    protected static function action_blog_category_save( array $params ) {
         $f    = is_array( $params['fields'] ?? null ) ? $params['fields'] : [];
         $id   = absint( $params['id'] ?? 0 );
         $name = trim( sanitize_text_field( (string) ( $f['name'] ?? '' ) ) );
@@ -246,7 +246,7 @@ trait Qwoo_Platform_Blog {
     }
 
     /** Deletes a blog category; its posts stay (without it). */
-    private static function action_blog_category_delete( array $params ) {
+    protected static function action_blog_category_delete( array $params ) {
         $id   = absint( $params['id'] ?? 0 );
         $term = $id ? get_term( $id, 'category' ) : null;
         if ( ! $term || is_wp_error( $term ) || $id === (int) get_option( 'default_category' ) ) {
@@ -259,12 +259,12 @@ trait Qwoo_Platform_Blog {
     /* ---------------- authors ---------------- */
 
     /** { items, public, default }. */
-    private static function action_authors_list() {
+    protected static function action_authors_list() {
         return self::authors_state();
     }
 
     /** { id }: the author, their SEO fields and their posts (newest first, up to 200). */
-    private static function action_author_get( array $params ) {
+    protected static function action_author_get( array $params ) {
         $term = Qwoo_Blog_Authors::find( absint( $params['id'] ?? 0 ) );
         if ( ! $term ) {
             return self::error( 'qwoo_dashboard_not_found', 'This author doesn\'t exist any more.', 404 );
@@ -287,7 +287,7 @@ trait Qwoo_Platform_Blog {
     }
 
     /** { id (none: new), fields: { name, slug, bio, image_id, seo } }. */
-    private static function action_author_save( array $params ) {
+    protected static function action_author_save( array $params ) {
         $f    = is_array( $params['fields'] ?? null ) ? $params['fields'] : [];
         $id   = absint( $params['id'] ?? 0 );
         $term = $id ? Qwoo_Blog_Authors::find( $id ) : null;
@@ -334,7 +334,7 @@ trait Qwoo_Platform_Blog {
     }
 
     /** { id, move_to }: deletes an author; their posts go to move_to (else the default author). */
-    private static function action_author_delete( array $params ) {
+    protected static function action_author_delete( array $params ) {
         $term    = Qwoo_Blog_Authors::find( absint( $params['id'] ?? 0 ) );
         $default = Qwoo_Blog_Authors::default_author();
         if ( ! $term ) {
@@ -353,7 +353,7 @@ trait Qwoo_Platform_Blog {
     }
 
     /** { public?, default? }: author profiles on the storefront, and the default author. */
-    private static function action_authors_settings( array $params ) {
+    protected static function action_authors_settings( array $params ) {
         $changes = [];
         if ( array_key_exists( 'public', $params ) ) {
             $changes['public'] = ! empty( $params['public'] );
@@ -375,7 +375,7 @@ trait Qwoo_Platform_Blog {
     }
 
     /** { to, post_ids: [] } or { to, from }: posts move to another author (some, or all of one author's). */
-    private static function action_authors_move( array $params ) {
+    protected static function action_authors_move( array $params ) {
         $to = Qwoo_Blog_Authors::find( absint( $params['to'] ?? 0 ) );
         if ( ! $to ) {
             return self::bad( 'Choose who the posts move to.' );
@@ -394,21 +394,21 @@ trait Qwoo_Platform_Blog {
         return [ 'moved' => count( $ids ) ] + self::authors_state();
     }
 
-    private static function authors_state(): array {
+    protected static function authors_state(): array {
         $s = Qwoo_Blog_Authors::settings();
         Qwoo_Blog_Authors::default_author(); // made once, with the store's name
         return [ 'items' => self::author_list(), 'public' => $s['public'], 'default' => Qwoo_Blog_Authors::settings()['default'] ];
     }
 
     /** Every author, by name, with their published posts. */
-    private static function author_list(): array {
+    protected static function author_list(): array {
         Qwoo_Blog_Authors::default_author();
         $counts = Qwoo_Blog_Authors::post_counts();
         $terms  = get_terms( [ 'taxonomy' => Qwoo_Blog_Authors::TAX, 'hide_empty' => false, 'orderby' => 'name', 'number' => Qwoo_Blog_Authors::MAX ] );
         return array_map( static fn( $t ) => self::author_item( $t, $counts ), is_wp_error( $terms ) ? [] : $terms );
     }
 
-    private static function author_item( WP_Term $t, ?array $counts = null ): array {
+    protected static function author_item( WP_Term $t, ?array $counts = null ): array {
         $counts = $counts ?? Qwoo_Blog_Authors::post_counts();
         $image  = (int) get_term_meta( $t->term_id, Qwoo_Blog_Authors::IMAGE_META, true );
         return [
@@ -422,13 +422,13 @@ trait Qwoo_Platform_Blog {
         ];
     }
 
-    private static function author_named( string $name ): ?WP_Term {
+    protected static function author_named( string $name ): ?WP_Term {
         $term = get_term_by( 'name', $name, Qwoo_Blog_Authors::TAX );
         return $term instanceof WP_Term ? $term : null;
     }
 
     /** A new author by name from the post editor (an existing one with that name is reused). */
-    private static function author_create( string $name ) {
+    protected static function author_create( string $name ) {
         $name = trim( sanitize_text_field( $name ) );
         if ( $name === '' || mb_strlen( $name ) > 100 ) {
             return self::bad( 'Give the author a name (up to 100 characters).' );
@@ -442,11 +442,11 @@ trait Qwoo_Platform_Blog {
     }
 
     /** Every post (any status) the author wrote, the default author's ones without an author included. */
-    private static function author_post_ids( WP_Term $term ): array {
+    protected static function author_post_ids( WP_Term $term ): array {
         return get_posts( [ 'post_type' => 'post', 'post_status' => self::$post_statuses, 'posts_per_page' => -1, 'fields' => 'ids', 'tax_query' => Qwoo_Blog_Authors::tax_query( $term ) ] );
     }
 
-    private static function move_posts( array $ids, WP_Term $to ): void {
+    protected static function move_posts( array $ids, WP_Term $to ): void {
         foreach ( $ids as $id ) {
             Qwoo_Blog_Authors::set_for_post( (int) $id, (int) $to->term_id );
         }
@@ -454,7 +454,7 @@ trait Qwoo_Platform_Blog {
 
     /* ---------------- helpers ---------------- */
 
-    private static function find_post( $id ) {
+    protected static function find_post( $id ) {
         $post = get_post( absint( $id ) );
         if ( ! $post || $post->post_type !== 'post' || ! in_array( $post->post_status, self::$post_statuses, true ) ) {
             return self::error( 'qwoo_dashboard_not_found', 'This post doesn\'t exist any more.', 404 );
@@ -463,12 +463,12 @@ trait Qwoo_Platform_Blog {
     }
 
     /** Blog categories (not WordPress's default one), by name. */
-    private static function blog_category_list() {
+    protected static function blog_category_list() {
         $terms = get_terms( [ 'taxonomy' => 'category', 'hide_empty' => false, 'exclude' => [ (int) get_option( 'default_category' ) ], 'orderby' => 'name', 'number' => 500 ] );
         return array_map( [ __CLASS__, 'blog_category' ], is_wp_error( $terms ) ? [] : $terms );
     }
 
-    private static function blog_category( WP_Term $t ) {
+    protected static function blog_category( WP_Term $t ) {
         return [
             'id'          => (int) $t->term_id,
             'name'        => html_entity_decode( $t->name, ENT_QUOTES ),
@@ -478,7 +478,7 @@ trait Qwoo_Platform_Blog {
         ];
     }
 
-    private static function post_summary( WP_Post $p ) {
+    protected static function post_summary( WP_Post $p ) {
         $date = $p->post_status === 'draft' ? $p->post_modified_gmt : $p->post_date_gmt;
         return [
             'id'         => (int) $p->ID,
@@ -491,7 +491,7 @@ trait Qwoo_Platform_Blog {
         ];
     }
 
-    private static function post_full( WP_Post $p ) {
+    protected static function post_full( WP_Post $p ) {
         $image_id = (int) get_post_thumbnail_id( $p );
         $local    = $p->post_status === 'future' ? mysql2date( 'Y-m-d\TH:i', $p->post_date, false ) : '';
         return self::post_summary( $p ) + [

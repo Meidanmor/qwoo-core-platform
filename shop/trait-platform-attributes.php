@@ -14,14 +14,14 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 trait Qwoo_Platform_Attributes {
 
-    private static $attr_max_values   = 300; // values in one shared attribute
-    private static $attr_max_details  = 30;  // attributes on one product
-    private static $attr_max_per_item = 30;  // values of one attribute on one product
+    protected static $attr_max_values   = 300; // values in one shared attribute
+    protected static $attr_max_details  = 30;  // attributes on one product
+    protected static $attr_max_per_item = 30;  // values of one attribute on one product
 
     /* ---------------- the shared list ---------------- */
 
     /** { values: bool } → items [ { id, name, taxonomy, count, products, values? [names] } ], by name. */
-    private static function action_attributes_list( array $params ) {
+    protected static function action_attributes_list( array $params ) {
         $with = ! empty( $params['values'] );
         $out  = [];
         foreach ( wc_get_attribute_taxonomies() as $a ) {
@@ -44,7 +44,7 @@ trait Qwoo_Platform_Attributes {
     }
 
     /** { name } → the new attribute. */
-    private static function action_attribute_create( array $params ) {
+    protected static function action_attribute_create( array $params ) {
         $name = self::attr_clean_name( $params['name'] ?? '' );
         if ( is_wp_error( $name ) ) {
             return $name;
@@ -56,7 +56,7 @@ trait Qwoo_Platform_Attributes {
         return is_wp_error( $id ) ? $id : self::attribute_full( $id );
     }
 
-    private static function action_attribute_get( array $params ) {
+    protected static function action_attribute_get( array $params ) {
         $a = self::find_attribute( $params['id'] ?? 0 );
         return is_wp_error( $a ) ? $a : self::attribute_full( (int) $a->id );
     }
@@ -66,7 +66,7 @@ trait Qwoo_Platform_Attributes {
      * Values left out are deleted, unless a product uses them as an option
      * (they make its variants): then nothing changes. Translations not sent stay as they are.
      */
-    private static function action_attribute_save( array $params ) {
+    protected static function action_attribute_save( array $params ) {
         $a = self::find_attribute( $params['id'] ?? 0 );
         if ( is_wp_error( $a ) ) {
             return $a;
@@ -166,7 +166,7 @@ trait Qwoo_Platform_Attributes {
     }
 
     /** Deletes an attribute and its values, unless products use it as an option. */
-    private static function action_attribute_delete( array $params ) {
+    protected static function action_attribute_delete( array $params ) {
         $a = self::find_attribute( $params['id'] ?? 0 );
         if ( is_wp_error( $a ) ) {
             return $a;
@@ -195,7 +195,7 @@ trait Qwoo_Platform_Attributes {
         return [ 'deleted' => (int) $a->id ];
     }
 
-    private static function find_attribute( $id ) {
+    protected static function find_attribute( $id ) {
         $a = wc_get_attribute( absint( $id ) );
         if ( ! $a ) {
             return self::error( 'qwoo_dashboard_not_found', 'This attribute doesn\'t exist any more.', 404 );
@@ -203,7 +203,7 @@ trait Qwoo_Platform_Attributes {
         return $a;
     }
 
-    private static function attribute_full( $id ) {
+    protected static function attribute_full( $id ) {
         $a        = wc_get_attribute( $id );
         $taxonomy = self::attr_registered( $a->slug );
         $values   = [];
@@ -237,7 +237,7 @@ trait Qwoo_Platform_Attributes {
      * Simple products: all of them; products with options: the ones that
      * don't make variants.
      */
-    private static function product_details( WC_Product $p ) {
+    protected static function product_details( WC_Product $p ) {
         $out = [];
         foreach ( $p->get_attributes() as $attr ) {
             if ( $p->is_type( 'variable' ) && $attr->get_variation() ) {
@@ -271,7 +271,7 @@ trait Qwoo_Platform_Attributes {
      * product's details are left alone). $options are the lower-case names
      * of the product's options, which a detail can't share.
      */
-    private static function details_plan( array $f, array $options = [] ) {
+    protected static function details_plan( array $f, array $options = [] ) {
         if ( ! array_key_exists( 'details', $f ) ) {
             return null;
         }
@@ -315,7 +315,7 @@ trait Qwoo_Platform_Attributes {
     }
 
     /** The product attributes of a details plan, adding new attributes and values to the shared list. */
-    private static function build_details( array $plan, $position = 0 ) {
+    protected static function build_details( array $plan, $position = 0 ) {
         $list = [];
         foreach ( $plan as $d ) {
             $a  = self::attr_by_label( $d['name'] );
@@ -347,9 +347,9 @@ trait Qwoo_Platform_Attributes {
     /* ---------------- tidy up: options kept on products move to the shared list ---------------- */
 
     /** Why a product was left out of the tidy up (shown to the owner). */
-    private static $tidy_skip_meta = '_qwoo_options_skip';
+    protected static $tidy_skip_meta = '_qwoo_options_skip';
     /** What the product had before (attributes, default choices, each variation's choices), to put back. */
-    private static $tidy_copy_meta = '_qwoo_options_before';
+    protected static $tidy_copy_meta = '_qwoo_options_before';
 
     /**
      * { op: report }  what would move: { products, groups: [ { name, products,
@@ -358,7 +358,7 @@ trait Qwoo_Platform_Attributes {
      * { op: run }     moves a few products per call: { done, left, skipped }
      * { op: undo, id } puts one product back as it was before its move.
      */
-    private static function action_options_tidy( array $params ) {
+    protected static function action_options_tidy( array $params ) {
         $op = (string) ( $params['op'] ?? 'report' );
         if ( $op === 'undo' ) {
             return self::tidy_undo( absint( $params['id'] ?? 0 ) );
@@ -389,7 +389,7 @@ trait Qwoo_Platform_Attributes {
     }
 
     /** Products (not in the trash, not skipped before) that keep an attribute for themselves. */
-    private static function tidy_product_ids() {
+    protected static function tidy_product_ids() {
         global $wpdb;
         $ids = $wpdb->get_col( $wpdb->prepare(
             "SELECT p.ID FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_product_attributes'
@@ -407,7 +407,7 @@ trait Qwoo_Platform_Attributes {
         return $out;
     }
 
-    private static function tidy_skipped() {
+    protected static function tidy_skipped() {
         global $wpdb;
         $rows = $wpdb->get_results( $wpdb->prepare( "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s LIMIT 200", self::$tidy_skip_meta ) );
         $out  = [];
@@ -419,7 +419,7 @@ trait Qwoo_Platform_Attributes {
         return $out;
     }
 
-    private static function tidy_report( array $ids ) {
+    protected static function tidy_report( array $ids ) {
         $groups = []; // lower-case name => [ name, products, values ]
         $count  = 0;
         foreach ( $ids as $id ) {
@@ -471,7 +471,7 @@ trait Qwoo_Platform_Attributes {
      * variation's choice pointed at the shared value. Prices, stock, photos
      * and everything else stay. Nothing is written when anything doesn't fit.
      */
-    private static function tidy_product( WC_Product $p ) {
+    protected static function tidy_product( WC_Product $p ) {
         $attributes = $p->get_attributes();
         $taken      = []; // taxonomies the product already uses
         foreach ( $attributes as $attr ) {
@@ -593,7 +593,7 @@ trait Qwoo_Platform_Attributes {
     }
 
     /** Puts a product back as it was before its move (the shared attributes and values it added stay in the list). */
-    private static function tidy_undo( $id ) {
+    protected static function tidy_undo( $id ) {
         $product = self::find_product( $id );
         if ( is_wp_error( $product ) ) {
             return $product;
@@ -622,7 +622,7 @@ trait Qwoo_Platform_Attributes {
 
     /* ---------------- helpers ---------------- */
 
-    private static function attr_clean_name( $name ) {
+    protected static function attr_clean_name( $name ) {
         $name = trim( sanitize_text_field( is_scalar( $name ) ? (string) $name : '' ) );
         if ( $name === '' || mb_strlen( $name ) > 50 ) {
             return self::bad( 'Give the attribute a name, like Material (up to 50 characters).' );
@@ -630,7 +630,7 @@ trait Qwoo_Platform_Attributes {
         return $name;
     }
 
-    private static function attr_clean_value( $value ) {
+    protected static function attr_clean_value( $value ) {
         $value = trim( sanitize_text_field( (string) $value ) );
         if ( mb_strlen( $value ) > 100 ) {
             return self::bad( 'Values can be up to 100 characters.' );
@@ -642,7 +642,7 @@ trait Qwoo_Platform_Attributes {
     }
 
     /** A product attribute's name. A shared one's comes straight from the list: WooCommerce's label cache misses one made in this request. */
-    private static function attr_label( WC_Product_Attribute $attr ) {
+    protected static function attr_label( WC_Product_Attribute $attr ) {
         if ( ! $attr->is_taxonomy() ) {
             return (string) $attr->get_name();
         }
@@ -651,7 +651,7 @@ trait Qwoo_Platform_Attributes {
     }
 
     /** The shared attribute with this name (any letter case), or null. */
-    private static function attr_by_label( $name ) {
+    protected static function attr_by_label( $name ) {
         $lower = mb_strtolower( $name );
         foreach ( wc_get_attribute_taxonomies() as $a ) {
             if ( mb_strtolower( html_entity_decode( $a->attribute_label ?: $a->attribute_name, ENT_QUOTES ) ) === $lower ) {
@@ -666,7 +666,7 @@ trait Qwoo_Platform_Attributes {
      * plain Latin and short (WooCommerce allows 28 characters), else a short
      * made-up one (Hebrew names, for example).
      */
-    private static function attr_create( $name ) {
+    protected static function attr_create( $name ) {
         $base = wc_sanitize_taxonomy_name( $name );
         if ( $base === '' || strlen( $base ) > 24 || preg_match( '/[^a-z0-9_-]/', $base ) ) {
             $base = 'attr-' . substr( md5( $name . wp_rand() ), 0, 8 );
@@ -684,12 +684,12 @@ trait Qwoo_Platform_Attributes {
     }
 
     /** The attribute's taxonomy, registered for this request when it was just made ($slug with or without pa_). */
-    private static function attr_registered( $slug ) {
+    protected static function attr_registered( $slug ) {
         return self::mig_attribute_taxonomy( preg_replace( '/^pa_/', '', (string) $slug ) );
     }
 
     /** A value's term id (added when missing). */
-    private static function attr_term( $taxonomy, $value ) {
+    protected static function attr_term( $taxonomy, $value ) {
         $orders = [];
         foreach ( self::attr_terms( $taxonomy ) as $term ) {
             if ( mb_strtolower( html_entity_decode( $term->name, ENT_QUOTES ) ) === mb_strtolower( $value ) ) {
@@ -709,7 +709,7 @@ trait Qwoo_Platform_Attributes {
     }
 
     /** Values in the owner's order (WooCommerce's term meta "order"), then by name. */
-    private static function attr_terms( $taxonomy ) {
+    protected static function attr_terms( $taxonomy ) {
         $terms = get_terms( [ 'taxonomy' => $taxonomy, 'hide_empty' => false, 'number' => 1000 ] );
         if ( is_wp_error( $terms ) ) {
             return [];
@@ -724,7 +724,7 @@ trait Qwoo_Platform_Attributes {
     }
 
     /** Products (not in the trash) that have any value of the attribute. */
-    private static function attr_product_ids( $taxonomy ) {
+    protected static function attr_product_ids( $taxonomy ) {
         global $wpdb;
         $ids = $wpdb->get_col( $wpdb->prepare(
             "SELECT DISTINCT tr.object_id FROM {$wpdb->term_relationships} tr
@@ -737,7 +737,7 @@ trait Qwoo_Platform_Attributes {
     }
 
     /** term id => products (drafts too; WordPress's own count has published ones only). */
-    private static function attr_value_counts( $taxonomy ) {
+    protected static function attr_value_counts( $taxonomy ) {
         global $wpdb;
         $rows = $wpdb->get_results( $wpdb->prepare(
             "SELECT tt.term_id, COUNT(DISTINCT tr.object_id) AS n FROM {$wpdb->term_relationships} tr
@@ -754,12 +754,12 @@ trait Qwoo_Platform_Attributes {
         return $out;
     }
 
-    private static function attr_product_count( $taxonomy ) {
+    protected static function attr_product_count( $taxonomy ) {
         return count( self::attr_product_ids( $taxonomy ) );
     }
 
     /** Products that use the attribute (or one of its values) as an option: their names. */
-    private static function attr_option_products( $taxonomy, $term_id = 0 ) {
+    protected static function attr_option_products( $taxonomy, $term_id = 0 ) {
         $ids   = $term_id ? get_objects_in_term( $term_id, $taxonomy ) : self::attr_product_ids( $taxonomy );
         $names = [];
         foreach ( is_wp_error( $ids ) ? [] : array_slice( $ids, 0, 3000 ) as $id ) {
@@ -771,7 +771,7 @@ trait Qwoo_Platform_Attributes {
         return $names;
     }
 
-    private static function attr_products_text( array $names ) {
+    protected static function attr_products_text( array $names ) {
         $first = '"' . $names[0] . '"';
         return count( $names ) === 1 ? $first : $first . ' and ' . ( count( $names ) - 1 ) . ' more products';
     }

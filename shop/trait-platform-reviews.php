@@ -8,14 +8,14 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 trait Qwoo_Platform_Reviews {
 
-    private static $review_filters = [ 'pending' => 'hold', 'approved' => 'approve' ];
-    private static $review_moves   = [ 'approve' => 'approve', 'unapprove' => 'hold', 'spam' => 'spam', 'trash' => 'trash' ];
+    protected static $review_filters = [ 'pending' => 'hold', 'approved' => 'approve' ];
+    protected static $review_moves   = [ 'approve' => 'approve', 'unapprove' => 'hold', 'spam' => 'spam', 'trash' => 'trash' ];
 
     /**
      * { page, filter: '' | pending | approved, search }: newest first, 20 a
      * page, with counts and the settings.
      */
-    private static function action_reviews_list( array $params ) {
+    protected static function action_reviews_list( array $params ) {
         $page   = max( 1, min( 1000, (int) ( $params['page'] ?? 1 ) ) );
         $filter = self::$review_filters[ $params['filter'] ?? '' ] ?? 'all';
         $search = mb_substr( sanitize_text_field( (string) ( $params['search'] ?? '' ) ), 0, 100 );
@@ -36,12 +36,12 @@ trait Qwoo_Platform_Reviews {
     }
 
     /** { pending, enabled }: for the dashboard's badge. */
-    private static function action_reviews_pending() {
+    protected static function action_reviews_pending() {
         return [ 'pending' => self::review_counts()['pending'], 'enabled' => Qwoo_Reviews::settings()['enabled'] ];
     }
 
     /** { id, op: approve | unapprove | spam | trash }. */
-    private static function action_review_moderate( array $params ) {
+    protected static function action_review_moderate( array $params ) {
         $review = self::find_review( $params['id'] ?? 0 );
         if ( is_wp_error( $review ) ) {
             return $review;
@@ -59,7 +59,7 @@ trait Qwoo_Platform_Reviews {
     }
 
     /** { id, text }: the store's public reply ('' removes it). */
-    private static function action_review_reply( array $params ) {
+    protected static function action_review_reply( array $params ) {
         $review = self::find_review( $params['id'] ?? 0 );
         if ( is_wp_error( $review ) ) {
             return $review;
@@ -77,14 +77,14 @@ trait Qwoo_Platform_Reviews {
     }
 
     /** { enabled, notify, request, request_days }. */
-    private static function action_reviews_settings( array $params ) {
+    protected static function action_reviews_settings( array $params ) {
         $f = is_array( $params['fields'] ?? null ) ? $params['fields'] : [];
         return [ 'settings' => Qwoo_Reviews::save_settings( $f ), 'counts' => self::review_counts() ];
     }
 
     /* ---------------- helpers ---------------- */
 
-    private static function review_counts() {
+    protected static function review_counts() {
         $base = [ 'type' => 'review', 'post_type' => 'product', 'count' => true ];
         return [
             'pending'  => (int) get_comments( $base + [ 'status' => 'hold' ] ),
@@ -92,7 +92,7 @@ trait Qwoo_Platform_Reviews {
         ];
     }
 
-    private static function find_review( $id ) {
+    protected static function find_review( $id ) {
         $review = get_comment( absint( $id ) );
         if ( ! $review || $review->comment_type !== 'review' || get_post_type( (int) $review->comment_post_ID ) !== 'product' || ! in_array( $review->comment_approved, [ '0', '1' ], true ) ) {
             return self::error( 'qwoo_dashboard_not_found', 'This review doesn\'t exist any more.', 404 );
@@ -101,7 +101,7 @@ trait Qwoo_Platform_Reviews {
     }
 
     /** A review as the owner sees it: full name and email, product, status. */
-    private static function review_item( WP_Comment $c ) {
+    protected static function review_item( WP_Comment $c ) {
         $product = wc_get_product( (int) $c->comment_post_ID );
         return [
             'id'       => (int) $c->comment_ID,

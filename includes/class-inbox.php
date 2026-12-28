@@ -353,8 +353,7 @@ class Qwoo_Inbox {
             . '<p style="color:#6b6880;font-size:13px">' . esc_html( $he ? 'כדי לענות, לחצו על הכפתור. תשובה למייל הזה עלולה לא להגיע אלינו.' : 'To answer, use the button. A reply to this email may not reach us.' ) . '</p>';
         $subject = ( $conv['topic'] !== '' ? $conv['topic'] : ( $he ? 'ההודעה שלך אל ' : 'Your message to ' ) . self::store_name() );
         try {
-            $mailer = WC()->mailer();
-            return (bool) $mailer->send( $conv['email'], $subject, $mailer->wrap_message( $heading, $html ), "Content-Type: text/html\r\n" );
+            return qwoo_send_simple( $conv['email'], $subject, $heading, $html );
         } catch ( \Throwable $e ) {
             error_log( '[qwoo inbox] email: ' . $e->getMessage() ); // phpcs:ignore
             return false;
@@ -438,17 +437,17 @@ class Qwoo_Inbox {
             $conv['unread'] = 0;
         }
         $messages = $wpdb->get_results( $wpdb->prepare( 'SELECT id, author, body, created FROM ' . self::messages() . ' WHERE conv_id = %d ORDER BY id ASC LIMIT 500', $id ), ARRAY_A ) ?: [];
-        $orders   = wc_get_orders( [ 'billing_email' => $conv['email'], 'limit' => 5, 'orderby' => 'date', 'order' => 'DESC', 'status' => array_keys( wc_get_order_statuses() ) ] );
+        $orders   = qwoo_orders( [ 'billing_email' => $conv['email'], 'limit' => 5, 'orderby' => 'date', 'order' => 'DESC', 'status' => array_keys( qwoo_order_statuses() ) ] );
         $spent    = 0.0;
         $list     = [];
         foreach ( $orders as $order ) {
             if ( in_array( $order->get_status(), [ 'processing', 'completed' ], true ) ) $spent += (float) $order->get_total();
-            $list[] = [ 'id' => $order->get_id(), 'number' => (string) $order->get_order_number(), 'status' => wc_get_order_status_name( $order->get_status() ), 'total' => trim( html_entity_decode( wp_strip_all_tags( wc_price( (float) $order->get_total(), [ 'currency' => $order->get_currency() ] ) ), ENT_QUOTES, 'UTF-8' ) ), 'date' => $order->get_date_created() ? $order->get_date_created()->getTimestamp() : 0 ];
+            $list[] = [ 'id' => $order->get_id(), 'number' => (string) $order->get_order_number(), 'status' => qwoo_order_status_name( $order->get_status() ), 'total' => trim( html_entity_decode( wp_strip_all_tags( qwoo_price( (float) $order->get_total(), [ 'currency' => $order->get_currency() ] ) ), ENT_QUOTES, 'UTF-8' ) ), 'date' => $order->get_date_created() ? $order->get_date_created()->getTimestamp() : 0 ];
         }
         return [
             'conversation' => self::row( $conv ),
             'messages'     => array_map( static fn( $m ) => [ 'id' => (int) $m['id'], 'author' => $m['author'], 'body' => $m['body'], 'time' => strtotime( $m['created'] . ' UTC' ) ], $messages ),
-            'customer'     => [ 'account' => (int) $conv['user_id'] > 0, 'orders' => $list, 'spent_recent' => trim( html_entity_decode( wp_strip_all_tags( wc_price( $spent ) ), ENT_QUOTES, 'UTF-8' ) ) ],
+            'customer'     => [ 'account' => (int) $conv['user_id'] > 0, 'orders' => $list, 'spent_recent' => trim( html_entity_decode( wp_strip_all_tags( qwoo_price( $spent ) ), ENT_QUOTES, 'UTF-8' ) ) ],
             'saved'        => self::settings()['saved'],
             'counts'       => self::counts(),
         ];
@@ -555,7 +554,7 @@ class Qwoo_Inbox {
             'number'   => (string) $order->get_order_number(),
             'date'     => $made ? wp_date( get_option( 'date_format' ), $made->getTimestamp() ) : '',
             'status'   => $status,
-            'label'    => html_entity_decode( (string) wc_get_order_status_name( $status ), ENT_QUOTES ),
+            'label'    => html_entity_decode( (string) qwoo_order_status_name( $status ), ENT_QUOTES ),
             'paid'     => (bool) $order->is_paid(),
             'done'     => $status === 'completed',
             'stopped'  => in_array( $status, [ 'cancelled', 'refunded', 'failed' ], true ),
@@ -567,7 +566,7 @@ class Qwoo_Inbox {
     private static function order_for( string $number, string $email ) {
         $id = (int) preg_replace( '/\D/', '', $number );
         if ( ! $id || ! is_email( $email ) || ! function_exists( 'wc_get_order' ) ) return null;
-        $order = wc_get_order( $id );
+        $order = qwoo_order( $id );
         if ( ! $order || ! ( $order instanceof WC_Order ) || $order->get_type() !== 'shop_order' ) return null;
         $owner = strtolower( (string) $order->get_billing_email() );
         return $owner !== '' && hash_equals( $owner, strtolower( $email ) ) ? $order : null;
@@ -626,7 +625,7 @@ class Qwoo_Inbox {
         $order_id = 0;
         $number   = preg_replace( '/[^0-9]/', '', (string) $r->get_param( 'order' ) );
         if ( $number !== '' && function_exists( 'wc_get_order' ) ) {
-            $order = $user ? wc_get_order( (int) $number ) : self::order_for( $number, strtolower( sanitize_email( (string) $r->get_param( 'order_email' ) ) ) ?: $email );
+            $order = $user ? qwoo_order( (int) $number ) : self::order_for( $number, strtolower( sanitize_email( (string) $r->get_param( 'order_email' ) ) ) ?: $email );
             if ( $order instanceof WC_Order && ( ! $user || (int) $order->get_customer_id() === (int) $user->ID || strtolower( (string) $order->get_billing_email() ) === $email ) ) $order_id = (int) $order->get_id();
         }
         $name = $user ? trim( $user->first_name . ' ' . $user->last_name ) ?: (string) $user->display_name : (string) $r->get_param( 'name' );
@@ -701,7 +700,7 @@ class Qwoo_Inbox {
         }
         $orders = [];
         if ( function_exists( 'wc_get_orders' ) ) {
-            foreach ( wc_get_orders( [ 'customer_id' => (int) $user->ID, 'limit' => 5, 'orderby' => 'date', 'order' => 'DESC', 'type' => 'shop_order' ] ) as $order ) $orders[] = self::order_view( $order );
+            foreach ( qwoo_orders( [ 'customer_id' => (int) $user->ID, 'limit' => 5, 'orderby' => 'date', 'order' => 'DESC', 'type' => 'shop_order' ] ) as $order ) $orders[] = self::order_view( $order );
         }
         return rest_ensure_response( [ 'conversations' => $list, 'orders' => $orders ] );
     }

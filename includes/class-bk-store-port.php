@@ -267,9 +267,9 @@ class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
             case 'tz_unset':    return in_array( (string) get_option( 'timezone_string' ), [ '', 'UTC' ], true ) && ! (float) get_option( 'gmt_offset' );
             case 'lang':        return class_exists( 'Qwoo_I18n' ) ? (string) Qwoo_I18n::default_code() : '';
             case 'name':        return (string) get_bloginfo( 'name' );
-            case 'currency':    return function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : '';
-            case 'decimals':    return function_exists( 'wc_get_price_decimals' ) ? wc_get_price_decimals() : 2;
-            case 'country':     return function_exists( 'WC' ) && WC()->countries ? WC()->countries->get_base_country() : '';
+            case 'currency':    return qwoo_currency();
+            case 'decimals':    return qwoo_decimals();
+            case 'country':     return qwoo_base_country();
             case 'address':     return implode( ', ', array_filter( [ get_option( 'woocommerce_store_address' ), get_option( 'woocommerce_store_city' ) ] ) );
             case 'contact':
                 $own   = (array) get_option( 'qwoo_store_contact', [] );
@@ -374,7 +374,7 @@ class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
     public function package_product( int $id ): int {
         $map = (array) get_option( Qwoo_Appointments::PKG_PRODUCTS, [] );
         $pid = (int) ( $map[ $id ] ?? 0 );
-        return $pid && function_exists( 'wc_get_product' ) && ( $p = wc_get_product( $pid ) ) && $p->get_status() === 'publish' ? $pid : 0;
+        return $pid && function_exists( 'wc_get_product' ) && ( $p = qwoo_product( $pid ) ) && $p->get_status() === 'publish' ? $pid : 0;
     }
 
     public function service_deleted( array $svc ): void {
@@ -386,7 +386,7 @@ class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
     /* ---- payments: the booking's WooCommerce order (phase 3 moves deposits to the shared pay core) ---- */
 
     public function pay( string $op, array $b, array $args = [] ) {
-        $order = $b['order_id'] && function_exists( 'wc_get_order' ) ? wc_get_order( (int) $b['order_id'] ) : null;
+        $order = $b['order_id'] && function_exists( 'wc_get_order' ) ? qwoo_order( (int) $b['order_id'] ) : null;
         if ( ! $order || ! $order->is_paid() ) return false;
         if ( $op === 'paid' ) return true;
         if ( $op === 'note' ) {
@@ -410,7 +410,7 @@ class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
     }
 
     public function money( float $amount, string $currency ): string {
-        return html_entity_decode( wp_strip_all_tags( wc_price( $amount, [ 'currency' => $currency ] ) ), ENT_QUOTES );
+        return html_entity_decode( wp_strip_all_tags( qwoo_price( $amount, [ 'currency' => $currency ] ) ), ENT_QUOTES );
     }
 
     /* ---- the rest ---- */

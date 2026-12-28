@@ -20,7 +20,7 @@ trait SB_Ajax {
 
         $term = isset( $_GET['term'] ) ? sanitize_text_field( $_GET['term'] ) : '';
 
-        $products = wc_get_products( [
+        $products = qwoo_products( [
                 'limit'  => 20,
                 'status' => 'publish',
                 's'      => $term,

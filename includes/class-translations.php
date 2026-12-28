@@ -162,7 +162,7 @@ class Qwoo_Translations {
         return is_array( $all ) && is_array( $all[ (int) $id ] ?? null ) ? $all[ (int) $id ] : [];
     }
 
-    /** wc_attribute_label() in the shopper's language (shared attributes only; a product's own stays as typed). */
+    /** wc_attribute_label() in the shopper's language (shared attributes only; a product's own stays as typed). @shop-only a WooCommerce filter calls it. */
     public static function attr_label( $label, $name ) {
         if ( ! is_string( $name ) || strpos( $name, 'pa_' ) !== 0 ) {
             return $label;

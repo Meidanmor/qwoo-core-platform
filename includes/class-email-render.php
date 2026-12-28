@@ -315,7 +315,7 @@ class Qwoo_Email_Render {
                 // Openly Courses' "Your course is ready": only when the purchase made the account.
                 return ! empty( $ctx['new_account'] );
             case 'first':
-                return $order && count( wc_get_orders( [ 'billing_email' => $order->get_billing_email(), 'status' => wc_get_is_paid_statuses(), 'limit' => 2, 'return' => 'ids' ] ) ) <= 1;
+                return $order && count( qwoo_orders( [ 'billing_email' => $order->get_billing_email(), 'status' => qwoo_paid_statuses(), 'limit' => 2, 'return' => 'ids' ] ) ) <= 1;
             case 'buyers':
             case 'new':
                 $buyer = isset( $ctx['is_buyer'] ) ? (bool) ( $ctx['is_buyer'] )() : null;
@@ -455,6 +455,7 @@ class Qwoo_Email_Render {
         return '<div style="text-align:' . $align . ';">' . $table . '</div>';
     }
 
+    /** One block of an email as HTML. @shop-only the order's date: only with an order. */
     private static function cell( string $type, array $d, array $env, float $share ): string {
         $s    = $env['s'];
         $link = $env['link'];
@@ -640,24 +641,25 @@ class Qwoo_Email_Render {
         return $d['source'] !== 'chosen' && class_exists( 'Qwoo_Sample_Products' ) ? Qwoo_Sample_Products::drop( (array) $list ) : $list;
     }
 
+    /** @shop-only related products: only with an order. */
     private static function product_list_all( array $d, array $ctx ): array {
         $count = (int) $d['count'];
         $base  = [ 'status' => 'publish', 'limit' => $count, 'visibility' => 'catalog' ];
         switch ( $d['source'] ) {
             case 'best':
-                return wc_get_products( $base + [ 'orderby' => 'popularity', 'order' => 'DESC' ] );
+                return qwoo_products( $base + [ 'orderby' => 'popularity', 'order' => 'DESC' ] );
             case 'new':
-                return wc_get_products( $base + [ 'orderby' => 'date', 'order' => 'DESC' ] );
+                return qwoo_products( $base + [ 'orderby' => 'date', 'order' => 'DESC' ] );
             case 'related':
                 $order = $ctx['order'] ?? null;
-                if ( ! $order ) return wc_get_products( $base + [ 'orderby' => 'popularity', 'order' => 'DESC' ] );
+                if ( ! $order ) return qwoo_products( $base + [ 'orderby' => 'popularity', 'order' => 'DESC' ] );
                 $ids = [];
                 foreach ( $order->get_items() as $item ) {
                     $ids = array_merge( $ids, wc_get_related_products( (int) $item->get_product_id(), $count ) );
                 }
-                return array_filter( array_map( 'wc_get_product', array_slice( array_unique( $ids ), 0, $count ) ) );
+                return array_filter( array_map( 'qwoo_product', array_slice( array_unique( $ids ), 0, $count ) ) );
         }
-        return array_filter( array_map( 'wc_get_product', array_slice( (array) $d['ids'], 0, $count ) ) );
+        return array_filter( array_map( 'qwoo_product', array_slice( (array) $d['ids'], 0, $count ) ) );
     }
 
     /**
@@ -675,7 +677,7 @@ class Qwoo_Email_Render {
             $out[] = [
                 'id'    => (int) $product->get_id(),
                 'name'  => html_entity_decode( $product->get_name(), ENT_QUOTES ),
-                'price' => (float) $product->get_price() > 0 ? html_entity_decode( wp_strip_all_tags( wc_price( (float) $product->get_price() ) ), ENT_QUOTES ) : '',
+                'price' => (float) $product->get_price() > 0 ? html_entity_decode( wp_strip_all_tags( qwoo_price( (float) $product->get_price() ) ), ENT_QUOTES ) : '',
                 'image' => $img ? self::front_photos( (string) $img ) : '',
             ];
         }
@@ -695,7 +697,7 @@ class Qwoo_Email_Render {
             if ( ! $product || $product->get_status() !== 'publish' ) continue;
             $url   = $front . '/product/' . $product->get_slug();
             $img   = wp_get_attachment_image_url( $product->get_image_id(), 'medium' );
-            $price = (float) $product->get_price() > 0 ? html_entity_decode( wp_strip_all_tags( wc_price( (float) $product->get_price() ) ), ENT_QUOTES ) : '';
+            $price = (float) $product->get_price() > 0 ? html_entity_decode( wp_strip_all_tags( qwoo_price( (float) $product->get_price() ) ), ENT_QUOTES ) : '';
             if ( $i && $i % $cols === 0 ) $cells .= '</tr><tr>';
             $cells .= '<td class="qm-col" width="' . $share . '%" valign="top" style="padding:6px;font-family:' . $font . ';text-align:center;color:' . esc_attr( $s['color'] ) . ';">'
                 . ( $img ? '<a href="' . esc_url( $link( $url ) ) . '"><img src="' . esc_url( $img ) . '" alt="" width="250" style="width:100%;max-width:250px;height:auto;border:0;border-radius:8px;"></a>' : '' )
@@ -714,7 +716,7 @@ class Qwoo_Email_Render {
         return $title . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' . $cells . '</tr></table>';
     }
 
-    /** The order's lines, with what payment methods print around them (bank details, for example). */
+    /** The order's lines, with what payment methods print around them (bank details, for example). @shop-only only with an order. */
     private static function order_items( array $d, array $env, $order ): string {
         $ctx   = $env['ctx'];
         $s     = $env['s'];

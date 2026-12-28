@@ -72,10 +72,10 @@ class Qwoo_Job_Pulse {
         $add( 'push_send', static fn() => count( array_filter( Qwoo_Push::sends(), static fn( $s ) => ( $s['status'] ?? '' ) === 'scheduled' && (int) ( $s['send_at'] ?? 0 ) <= time() - self::GRACE ) ) );
         if ( Qwoo_Automations::allowed() ) $add( 'automation', static fn() => $count( Qwoo_Automations::table(), "status = 'wait' AND next_at <= %s" ) );
         if ( ! Qwoo_Platform_Dashboard::is_free_plan() ) $add( 'email', static fn() => $count( Qwoo_Email_Marketing::campaigns_table(), "kind = 'campaign' AND status = 'scheduled' AND send_at <= %s" ) );
-        $add( 'gift_card', static fn() => $count( Qwoo_Gift_Cards::cards_table(), "status = 'scheduled' AND attempts < 5 AND send_at <= %s" ) );
+        if ( QWOO_HAS_SHOP ) $add( 'gift_card', static fn() => $count( Qwoo_Gift_Cards::cards_table(), "status = 'scheduled' AND attempts < 5 AND send_at <= %s" ) );
         if ( Qwoo_Webhooks::allowed() ) $add( 'webhook', static fn() => $count( Qwoo_Webhooks::table(), "status = 'wait' AND next_at <= %s" ) );
-        $add( 'back_in_stock', static fn() => $count( Qwoo_Back_In_Stock::table(), 'due_at IS NOT NULL AND due_at <= %s' ) );
-        $add( 'subscription', static function () {
+        if ( QWOO_HAS_SHOP ) $add( 'back_in_stock', static fn() => $count( Qwoo_Back_In_Stock::table(), 'due_at IS NOT NULL AND due_at <= %s' ) );
+        if ( QWOO_HAS_SHOP ) $add( 'subscription', static function () {
             $next = (int) Qwoo_Subscriptions::next_due();
             return $next && $next < time() - self::GRACE ? 1 : 0;
         } );

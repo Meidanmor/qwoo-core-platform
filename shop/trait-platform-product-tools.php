@@ -12,14 +12,14 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 trait Qwoo_Platform_Product_Tools {
 
-    private static $bulk_max         = 100;
-    private static $export_page_size = 100;
-    private static $import_max_bytes = 4194304; // 4 MB
-    private static $import_max_rows  = 5000;
-    private static $import_seconds   = 15;      // per call; the dashboard keeps calling until it's done
+    protected static $bulk_max         = 100;
+    protected static $export_page_size = 100;
+    protected static $import_max_bytes = 4194304; // 4 MB
+    protected static $import_max_rows  = 5000;
+    protected static $import_seconds   = 15;      // per call; the dashboard keeps calling until it's done
 
     /** WooCommerce fields an import may set (anything else in the file is ignored). */
-    private static $import_fields = [
+    protected static $import_fields = [
         'id', 'type', 'sku', 'global_unique_id', 'name', 'published', 'featured', 'catalog_visibility',
         'short_description', 'description', 'date_on_sale_from', 'date_on_sale_to', 'tax_status', 'tax_class',
         'stock_status', 'stock_quantity', 'backorders', 'low_stock_amount', 'sold_individually', 'weight',
@@ -44,7 +44,7 @@ trait Qwoo_Platform_Product_Tools {
     }
 
     /** 'YYYY-MM-DD' dates of a scheduled sale: null when not sent, false when invalid. */
-    private static function sale_dates( array $f ) {
+    protected static function sale_dates( array $f ) {
         if ( ! array_key_exists( 'sale_from', $f ) && ! array_key_exists( 'sale_to', $f ) ) {
             return null;
         }
@@ -62,7 +62,7 @@ trait Qwoo_Platform_Product_Tools {
     }
 
     /** Applies sale dates to a product or combination (none without a sale price). */
-    private static function apply_sale_dates( WC_Product $product, $dates ) {
+    protected static function apply_sale_dates( WC_Product $product, $dates ) {
         if ( $dates === null ) {
             return;
         }
@@ -72,7 +72,7 @@ trait Qwoo_Platform_Product_Tools {
     }
 
     /** The sale dates the editor shows: the product's, or its first combination's on sale. */
-    private static function sale_dates_of( WC_Product $p ) {
+    protected static function sale_dates_of( WC_Product $p ) {
         $source = $p;
         if ( $p->is_type( 'variable' ) ) {
             $source = null;
@@ -98,7 +98,7 @@ trait Qwoo_Platform_Product_Tools {
      * imports would send one alert per product, so they're off for this
      * request.
      */
-    private static function quiet_sale_alerts() {
+    protected static function quiet_sale_alerts() {
         remove_action( 'woocommerce_product_object_updated_props', 'handle_product_sale_change', 10 );
         remove_action( 'woocommerce_product_object_updated_props', 'handle_scheduled_sale_start', 10 );
     }
@@ -113,7 +113,7 @@ trait Qwoo_Platform_Product_Tools {
      *
      * Products a change doesn't fit are skipped and listed with the reason.
      */
-    private static function action_products_bulk( array $params ) {
+    protected static function action_products_bulk( array $params ) {
         $ids = array_values( array_unique( array_filter( array_map( 'absint', (array) ( $params['ids'] ?? [] ) ) ) ) );
         if ( ! $ids ) {
             return self::bad( 'Choose at least one product.' );
@@ -180,7 +180,7 @@ trait Qwoo_Platform_Product_Tools {
     }
 
     /** One product of a bulk change: '' when done, otherwise why it was skipped. */
-    private static function bulk_one( WC_Product $p, $op, $category, $percent ) {
+    protected static function bulk_one( WC_Product $p, $op, $category, $percent ) {
         switch ( $op ) {
             case 'delete':
                 $p->delete( false ); // the trash, like the editor's Delete
@@ -237,7 +237,7 @@ trait Qwoo_Platform_Product_Tools {
         return $changed ? '' : ( $why ?: 'There was nothing to change.' );
     }
 
-    private static function bulk_price_stock( WC_Product $t, $op, $percent ) {
+    protected static function bulk_price_stock( WC_Product $t, $op, $percent ) {
         $regular = (string) $t->get_regular_price( 'edit' );
         $sale    = (string) $t->get_sale_price( 'edit' );
         switch ( $op ) {
@@ -283,7 +283,7 @@ trait Qwoo_Platform_Product_Tools {
     }
 
     /** A price times a factor, rounded to the store's decimals. */
-    private static function scaled( $price, $factor ) {
+    protected static function scaled( $price, $factor ) {
         $decimals = wc_get_price_decimals();
         return wc_format_decimal( round( (float) $price * $factor, $decimals ), $decimals, true );
     }
@@ -295,7 +295,7 @@ trait Qwoo_Platform_Product_Tools {
      * draft named "… (Copy)". Its search engine listing and old addresses
      * aren't copied.
      */
-    private static function action_product_duplicate( array $params ) {
+    protected static function action_product_duplicate( array $params ) {
         $product = self::find_product( $params['id'] ?? 0 );
         if ( is_wp_error( $product ) ) {
             return $product;
@@ -323,7 +323,7 @@ trait Qwoo_Platform_Product_Tools {
 
     /* ---------------- CSV export ---------------- */
 
-    private static function load_csv_tools() {
+    protected static function load_csv_tools() {
         if ( ! class_exists( 'WC_Product_CSV_Exporter', false ) ) {
             include_once WC_ABSPATH . 'includes/export/class-wc-product-csv-exporter.php';
         }
@@ -341,7 +341,7 @@ trait Qwoo_Platform_Product_Tools {
      * WooCommerce's CSV format: columns { id: heading } and rows
      * [ { column id: value } ]. The dashboard joins the pages into one file.
      */
-    private static function action_products_export( array $params ) {
+    protected static function action_products_export( array $params ) {
         self::load_csv_tools();
         $page     = max( 1, min( 10000, (int) ( $params['page'] ?? 1 ) ) );
         $exporter = new Qwoo_Product_CSV_Exporter();
@@ -364,7 +364,7 @@ trait Qwoo_Platform_Product_Tools {
      * for the import (2 hours). Answers { job, rows, columns: [ { name, used } ] }.
      * Nothing changes until products_import_run.
      */
-    private static function action_products_import_check( array $params ) {
+    protected static function action_products_import_check( array $params ) {
         $csv = base64_decode( (string) ( $params['data'] ?? '' ), true );
         if ( ! is_string( $csv ) || trim( $csv ) === '' ) {
             return self::bad( 'The file is empty.' );
@@ -510,7 +510,7 @@ trait Qwoo_Platform_Product_Tools {
      * IDs alone aren't trusted, since a file from another store has IDs
      * that belong to other products here.
      */
-    private static function import_match( array $line, array $cols ) {
+    protected static function import_match( array $line, array $cols ) {
         $cell = static fn( $field ) => isset( $cols[ $field ] ) ? trim( (string) ( $line[ $cols[ $field ] ] ?? '' ) ) : '';
         $live = static fn( $id ) => $id && in_array( get_post_type( $id ), [ 'product', 'product_variation' ], true ) && ! in_array( get_post_status( $id ), [ 'importing', 'trash', 'auto-draft' ], true );
 
@@ -545,7 +545,7 @@ trait Qwoo_Platform_Product_Tools {
     }
 
     /** A matched row, pointed at its product (and a combination at its own parent). */
-    private static function import_aim( array $line, array $cols, $target ) {
+    protected static function import_aim( array $line, array $cols, $target ) {
         if ( isset( $cols['id'] ) ) {
             $line[ $cols['id'] ] = (string) $target;
         }
@@ -561,7 +561,7 @@ trait Qwoo_Platform_Product_Tools {
      * (so the same file can update them next time), and WooCommerce's
      * temporary links and leftover placeholders are removed.
      */
-    private static function import_tidy( array $sources ) {
+    protected static function import_tidy( array $sources ) {
         global $wpdb;
         foreach ( array_chunk( $sources, 200, true ) as $chunk ) {
             $in   = implode( ',', array_map( 'intval', array_keys( $chunk ) ) );
@@ -578,7 +578,7 @@ trait Qwoo_Platform_Product_Tools {
         }
     }
 
-    private static function import_row_label( array $line, array $cols ) {
+    protected static function import_row_label( array $line, array $cols ) {
         foreach ( [ 'name', 'sku', 'id' ] as $field ) {
             $value = isset( $cols[ $field ] ) ? trim( (string) ( $line[ $cols[ $field ] ] ?? '' ) ) : '';
             if ( $value !== '' ) {
@@ -588,7 +588,7 @@ trait Qwoo_Platform_Product_Tools {
         return '';
     }
 
-    private static function import_csv( array $headers, array $lines ) {
+    protected static function import_csv( array $headers, array $lines ) {
         $handle = fopen( 'php://temp', 'r+' );
         fputcsv( $handle, $headers, ',', '"', '' );
         foreach ( $lines as $line ) {
@@ -605,7 +605,7 @@ trait Qwoo_Platform_Product_Tools {
      * ({ percent, finished, counts, problems }). The dashboard calls again
      * until finished.
      */
-    private static function action_products_import_run( array $params ) {
+    protected static function action_products_import_run( array $params ) {
         $job   = preg_replace( '/[^a-f0-9]/', '', (string) ( $params['job'] ?? '' ) );
         $key   = 'qwoo_import_' . $job;
         $state = strlen( $job ) === 24 ? get_transient( $key ) : false;
@@ -728,7 +728,7 @@ trait Qwoo_Platform_Product_Tools {
         return self::import_answer( $state, $percent );
     }
 
-    private static function import_answer( array $state, $percent ) {
+    protected static function import_answer( array $state, $percent ) {
         return [
             'percent'  => (int) $percent,
             'finished' => (bool) $state['finished'],

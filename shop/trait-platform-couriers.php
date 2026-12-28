@@ -7,29 +7,29 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 trait Qwoo_Platform_Couriers {
 
-    private static function couriers_answer( $result ) {
+    protected static function couriers_answer( $result ) {
         return is_wp_error( $result ) ? self::bad( $result->get_error_message() ) : $result;
     }
 
-    private static function action_couriers_get() {
+    protected static function action_couriers_get() {
         return Qwoo_Couriers::dashboard_state();
     }
 
     /** { courier, token|key, client|name|contract + sender } or { defaults: {…} }. */
-    private static function action_couriers_save( array $params ) {
+    protected static function action_couriers_save( array $params ) {
         return self::couriers_answer( Qwoo_Couriers::save( $params ) );
     }
 
-    private static function action_couriers_test( array $params ) {
+    protected static function action_couriers_test( array $params ) {
         return self::couriers_answer( Qwoo_Couriers::test( $params ) );
     }
 
-    private static function action_couriers_disconnect( array $params ) {
+    protected static function action_couriers_disconnect( array $params ) {
         return self::couriers_answer( Qwoo_Couriers::disconnect( $params ) );
     }
 
     /** The ids the dashboard sent: up to one batch, no repeats. */
-    private static function courier_ids( array $params ) {
+    protected static function courier_ids( array $params ) {
         $ids = array_values( array_unique( array_filter( array_map( 'absint', (array) ( $params['ids'] ?? [ $params['id'] ?? 0 ] ) ) ) ) );
         return array_slice( $ids, 0, Qwoo_Couriers::BATCH );
     }
@@ -39,7 +39,7 @@ trait Qwoo_Platform_Couriers {
      * Each order on its own: { results: [ { id, number, ok, error?, summary } ], order? }
      * (order: the full order, when one order was sent).
      */
-    private static function action_order_ship( array $params ) {
+    protected static function action_order_ship( array $params ) {
         $ids = self::courier_ids( $params );
         if ( ! $ids ) return self::bad( 'Choose the orders to send.' );
         $opt = [
@@ -77,7 +77,7 @@ trait Qwoo_Platform_Couriers {
      * { ids[] }: the labels, one file per order (no merging):
      * { labels: [ { id, number, pdf (base64) | url } ], errors: [ { id, number, error } ] }.
      */
-    private static function action_order_label( array $params ) {
+    protected static function action_order_label( array $params ) {
         $ids = self::courier_ids( $params );
         if ( ! $ids ) return self::bad( 'Choose the orders to print.' );
         $labels = [];
@@ -98,7 +98,7 @@ trait Qwoo_Platform_Couriers {
         return [ 'labels' => $labels, 'errors' => $errors ];
     }
 
-    private static function action_order_ship_cancel( array $params ) {
+    protected static function action_order_ship_cancel( array $params ) {
         $order = self::find_order( $params['id'] ?? 0 );
         if ( is_wp_error( $order ) ) return $order;
         $done = Qwoo_Couriers::cancel( $order );
@@ -107,7 +107,7 @@ trait Qwoo_Platform_Couriers {
     }
 
     /** { id, number, url, courier, complete }: a tracking number from any company (empty: removed). */
-    private static function action_order_tracking_save( array $params ) {
+    protected static function action_order_tracking_save( array $params ) {
         $order = self::find_order( $params['id'] ?? 0 );
         if ( is_wp_error( $order ) ) return $order;
         $done = Qwoo_Couriers::save_tracking( $order, $params );

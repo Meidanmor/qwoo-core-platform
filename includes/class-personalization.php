@@ -221,7 +221,7 @@ class Qwoo_Personalization {
                     break;
                 case 'product_id':
                     $id = absint( $raw );
-                    if ( ! $id || ! function_exists( 'wc_get_product' ) || ! wc_get_product( $id ) ) return null;
+                    if ( ! $id || ! function_exists( 'wc_get_product' ) || ! qwoo_product( $id ) ) return null;
                     $out[ $key ] = $id;
                     break;
                 case 'event_id':
@@ -806,7 +806,7 @@ class Qwoo_Personalization {
                     $id = absint( $e['product_id'] ?? 0 );
                     $seconds = min( 3600, absint( $e['seconds'] ?? 0 ) );
                     if ( ! $id || $seconds < 3 ) break;
-                    $product = function_exists( 'wc_get_product' ) ? wc_get_product( $id ) : null;
+                    $product = function_exists( 'wc_get_product' ) ? qwoo_product( $id ) : null;
                     if ( ! $product || $product->get_status() !== 'publish' ) break;
                     $prev = $s['views'][ $id ] ?? [ 's' => 0, 'n' => 0, 't' => 0 ];
                     $s['views'][ $id ] = [ 's' => min( 36000, (int) $prev['s'] + $seconds ), 'n' => min( 999, (int) $prev['n'] + 1 ), 't' => $now ];
@@ -963,7 +963,7 @@ class Qwoo_Personalization {
     /** Paid: sales from audience-only content (once per order). */
     public static function on_order_status( $order_id, $from, $to, $order = null ): void {
         if ( ! in_array( $to, [ 'processing', 'completed' ], true ) ) return;
-        $order = $order ?: ( function_exists( 'wc_get_order' ) ? wc_get_order( $order_id ) : null );
+        $order = $order ?: ( function_exists( 'wc_get_order' ) ? qwoo_order( $order_id ) : null );
         if ( ! $order || $order->get_meta( '_qwoo_persona_counted' ) ) return;
         $seen = array_filter( explode( ',', (string) $order->get_meta( '_qwoo_persona_seen' ) ) );
         if ( ! $seen ) return;
@@ -1001,7 +1001,7 @@ class Qwoo_Personalization {
             'sources'        => self::SOURCES,
             'devices'        => self::DEVICES,
             'consent_mode'   => is_array( $c = get_option( 'qwoo_custom_code', [] ) ) ? ( $c['consent']['mode'] ?? 'ask' ) : 'ask',
-            'currency'       => function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : '',
+            'currency'       => function_exists( 'get_woocommerce_currency' ) ? qwoo_currency() : '',
         ];
     }
 
@@ -1041,7 +1041,7 @@ class Qwoo_Personalization {
     private static function product_names( array $ids ): array {
         $out = [];
         foreach ( $ids as $id ) {
-            $p = function_exists( 'wc_get_product' ) ? wc_get_product( (int) $id ) : null;
+            $p = function_exists( 'wc_get_product' ) ? qwoo_product( (int) $id ) : null;
             $out[ (string) $id ] = $p ? $p->get_name() : '#' . $id;
         }
         return $out;
@@ -1140,7 +1140,7 @@ class Qwoo_Personalization {
             'audiences' => $rows,
             'sizes_at'  => (int) ( $sizes['at'] ?? 0 ),
             'partial'   => ! empty( $sizes['partial'] ),
-            'currency'  => function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : '',
+            'currency'  => function_exists( 'get_woocommerce_currency' ) ? qwoo_currency() : '',
         ];
     }
 
@@ -1280,7 +1280,7 @@ class Qwoo_Personalization {
             'used'     => self::where_used()[ $id ] ?? [],
             'store_rate' => self::store_buy_rate(),
             'partial'  => $r['partial'],
-            'currency' => function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : '',
+            'currency' => function_exists( 'get_woocommerce_currency' ) ? qwoo_currency() : '',
         ];
     }
 

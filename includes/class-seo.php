@@ -184,7 +184,7 @@ class Qwoo_Seo {
     public static function term_defaults( WP_Term $term ): array {
         $text = self::plain( $term->description );
         if ( $text === '' ) {
-            $names = function_exists( 'wc_get_products' ) ? wc_get_products( [
+            $names = function_exists( 'wc_get_products' ) ? qwoo_products( [
                 'status'   => 'publish',
                 'limit'    => 4,
                 'category' => [ $term->slug ],
@@ -432,7 +432,7 @@ class Qwoo_Seo {
                 'country'  => $country,
             ],
             'country'  => $country,
-            'currency' => function_exists( 'get_woocommerce_currency' ) ? get_woocommerce_currency() : '',
+            'currency' => function_exists( 'get_woocommerce_currency' ) ? qwoo_currency() : '',
             // The shop: selling, or (shop off) its products shown as a catalog or hidden.
             'shop'     => [ 'sells' => (bool) $mode['sell'], 'shows' => $mode['sell'] || $mode['products'] !== 'hide' ],
             // Products that are services (they belong with the services, never in the products list).
@@ -498,7 +498,7 @@ class Qwoo_Seo {
         if ( ! $post || $post->post_status !== 'publish' ) {
             return null;
         }
-        $product = wc_get_product( $post );
+        $product = qwoo_product( $post );
         if ( ! $product || $product->get_catalog_visibility() === 'hidden' ) {
             return null;
         }
@@ -668,7 +668,7 @@ class Qwoo_Seo {
         $entries[] = [ 'home', 0, 'Homepage', $home['title'], $home['description'], $s['home_description'] !== '', false, $more ];
 
         // Products.
-        $products = function_exists( 'wc_get_products' ) ? wc_get_products( [ 'status' => 'publish', 'limit' => self::AUDIT_PRODUCTS, 'orderby' => 'date', 'order' => 'DESC' ] ) : [];
+        $products = function_exists( 'wc_get_products' ) ? qwoo_products( [ 'status' => 'publish', 'limit' => self::AUDIT_PRODUCTS, 'orderby' => 'date', 'order' => 'DESC' ] ) : [];
         foreach ( $products as $product ) {
             if ( $product->get_catalog_visibility() === 'hidden' ) continue;
             $custom   = self::custom( $product->get_id() );

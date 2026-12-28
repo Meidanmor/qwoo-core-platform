@@ -65,7 +65,7 @@ class Qwoo_Appointments extends Openly_Bk {
         if ( ! $svc || ! function_exists( 'wc_get_product' ) ) return;
         $paid    = in_array( $svc['pay'], [ 'full', 'deposit' ], true );
         $shown   = ! empty( $svc['in_shop'] ) && $svc['status'] !== 'off';
-        $product = $svc['product_id'] ? wc_get_product( $svc['product_id'] ) : null;
+        $product = $svc['product_id'] ? qwoo_product( $svc['product_id'] ) : null;
         if ( ! $paid && ! $shown && ! $product ) return;
         if ( ! $product || $product->get_status() === 'trash' ) {
             $product = new WC_Product_Simple();
@@ -109,7 +109,7 @@ class Qwoo_Appointments extends Openly_Bk {
     }
 
     public static function service_of_product( int $product_id ): ?array {
-        $product = $product_id ? wc_get_product( $product_id ) : null;
+        $product = $product_id ? qwoo_product( $product_id ) : null;
         $sid     = $product ? (int) $product->get_meta( '_qwoo_appt_service' ) : 0;
         return $sid ? self::service( $sid ) : null;
     }
@@ -122,7 +122,7 @@ class Qwoo_Appointments extends Openly_Bk {
         if ( ! function_exists( 'wc_get_product' ) ) return;
         $map     = (array) get_option( self::PKG_PRODUCTS, [] );
         $pid     = (int) ( $map[ $pkg['id'] ] ?? 0 );
-        $product = $pid ? wc_get_product( $pid ) : null;
+        $product = $pid ? qwoo_product( $pid ) : null;
         $sell    = $pkg['status'] === 'active' && ! empty( $pkg['online'] ) && (float) $pkg['price'] > 0;
         if ( ! $sell && ! $product ) return;
         if ( ! $product || $product->get_status() === 'trash' ) $product = new WC_Product_Simple();

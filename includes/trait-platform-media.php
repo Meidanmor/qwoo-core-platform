@@ -10,18 +10,18 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 trait Qwoo_Platform_Media {
 
-    private static $media_max_uses = 50; // per kind of place
+    protected static $media_max_uses = 50; // per kind of place
 
     /* ---------------- dashboard actions ---------------- */
 
     /** { id }: details and where it's used. */
-    private static function action_media_get( array $params ) {
+    protected static function action_media_get( array $params ) {
         $id = self::media_id( $params );
         return is_wp_error( $id ) ? $id : self::media_details( $id, true );
     }
 
     /** { id, alt?, title? }. */
-    private static function action_media_save( array $params ) {
+    protected static function action_media_save( array $params ) {
         $id = self::media_id( $params );
         if ( is_wp_error( $id ) ) {
             return $id;
@@ -46,7 +46,7 @@ trait Qwoo_Platform_Media {
      * clears main photos and blog covers. Text that shows it keeps a
      * broken image, which the dashboard warns about before.
      */
-    private static function action_media_delete( array $params ) {
+    protected static function action_media_delete( array $params ) {
         global $wpdb;
         $id = self::media_id( $params );
         if ( is_wp_error( $id ) ) {
@@ -98,7 +98,7 @@ trait Qwoo_Platform_Media {
     /* ---------------- SVG uploads ---------------- */
 
     /** An SVG starts with <svg (after an optional XML declaration and comments). */
-    private static function media_looks_like_svg( $bytes ) {
+    protected static function media_looks_like_svg( $bytes ) {
         return (bool) preg_match( '/^\s*(<\?xml[^>]*>\s*)?(<!--.*?-->\s*)*<svg[\s>]/is', substr( (string) $bytes, 0, 4096 ) );
     }
 
@@ -107,7 +107,7 @@ trait Qwoo_Platform_Media {
      * scripts, links, outside files or entities). SVGs are allowed only
      * here, for the length of this upload.
      */
-    private static function media_svg_upload( $bytes, $name ) {
+    protected static function media_svg_upload( $bytes, $name ) {
         $clean = Qwoo_Svg_Sanitizer::sanitize( (string) $bytes );
         if ( $clean === null ) {
             return self::bad( 'This SVG can\'t be used. Export it again as a plain SVG from your design app.' );
@@ -149,7 +149,7 @@ trait Qwoo_Platform_Media {
     /* ---------------- helpers ---------------- */
 
     /** The attachment ID from { id }: an image, video, audio or one of the file types the Media screen lists, else a 404 error. */
-    private static function media_id( array $params ) {
+    protected static function media_id( array $params ) {
         $id   = absint( $params['id'] ?? 0 );
         $post = $id ? get_post( $id ) : null;
         $mime = $post ? (string) get_post_mime_type( $post ) : '';
@@ -160,11 +160,11 @@ trait Qwoo_Platform_Media {
         return $id;
     }
 
-    private static function media_is_image( $id ) {
+    protected static function media_is_image( $id ) {
         return strpos( (string) get_post_mime_type( $id ), 'image/' ) === 0;
     }
 
-    private static function media_details( $id, $with_uses ) {
+    protected static function media_details( $id, $with_uses ) {
         $post  = get_post( $id );
         $file  = get_attached_file( $id );
         $meta  = wp_get_attachment_metadata( $id );
@@ -207,7 +207,7 @@ trait Qwoo_Platform_Media {
      * Where an image is used: [{ type: product|category|post|builder|seo,
      * id, name, as: [photo|variant|cover|share|text|…] }].
      */
-    private static function media_uses( $id ) {
+    protected static function media_uses( $id ) {
         global $wpdb;
         $uses = [];
         $add  = static function ( $type, $obj_id, $name, $as ) use ( &$uses ) {
@@ -306,17 +306,17 @@ trait Qwoo_Platform_Media {
      * "This ID is in a comma list" ("12,34,56"), without FIND_IN_SET (so it
      * also runs on SQLite): four placeholders, see media_in_list_args().
      */
-    private static function media_in_list_sql( $column ) {
+    protected static function media_in_list_sql( $column ) {
         return "( {$column} = %s OR {$column} LIKE %s OR {$column} LIKE %s OR {$column} LIKE %s )";
     }
 
-    private static function media_in_list_args( $id ) {
+    protected static function media_in_list_args( $id ) {
         $id = (string) (int) $id;
         return [ $id, $id . ',%', '%,' . $id, '%,' . $id . ',%' ];
     }
 
     /** Posts or terms whose own share image (_qwoo_seo image_id) is this one. */
-    private static function media_seo_owners( $kind, $id ) {
+    protected static function media_seo_owners( $kind, $id ) {
         global $wpdb;
         $table  = $kind === 'term' ? $wpdb->termmeta : $wpdb->postmeta;
         $column = $kind === 'term' ? 'term_id' : 'post_id';
@@ -329,7 +329,7 @@ trait Qwoo_Platform_Media {
     }
 
     /** "2026/10/photo" for uploads/2026/10/photo-scaled.jpg: what every size's address starts with. */
-    private static function media_file_base( $id ) {
+    protected static function media_file_base( $id ) {
         $file = (string) get_post_meta( $id, '_wp_attached_file', true );
         if ( $file === '' ) {
             return '';
