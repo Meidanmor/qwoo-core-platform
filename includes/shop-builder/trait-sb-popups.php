@@ -148,7 +148,8 @@ trait SB_Popups {
      * opening it for visitors. Only when the store has no popups yet.
      */
     public static function ensure_default_popups( array &$options ) {
-        if ( ! empty( $options['popups'] ) ) return;
+        // A website without a store has no shopper accounts to sign in to.
+        if ( ! empty( $options['popups'] ) || ! QWOO_HAS_SHOP ) return;
         $id    = self::new_id( 'pp' );
         $rwd   = static fn( $d ) => [ 'desktop' => $d ];
         $login = [ 'id' => self::new_id( 'blk' ), 'type' => 'login_form', 'label' => '', 'enabled' => true, 'style' => [],

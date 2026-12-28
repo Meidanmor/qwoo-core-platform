@@ -14,7 +14,7 @@ class Qwoo_Platform_Dashboard extends Qwoo_Platform_Dashboard_Base {
     use Qwoo_Platform_Product_Tools;
     use Qwoo_Platform_Reviews;
     use Qwoo_Platform_Migration;
-    use Qwoo_Platform_Package;
+    use Qwoo_Platform_Package_Shop;
     use Qwoo_Platform_Attributes;
     use Qwoo_Platform_Couriers;
     use Qwoo_Platform_Exports_Shop;
@@ -102,23 +102,10 @@ class Qwoo_Platform_Dashboard extends Qwoo_Platform_Dashboard_Base {
         'coupon_save'           => 'action_coupon_save',
         'coupon_delete'         => 'action_coupon_delete',
         'coupons_enable'        => 'action_coupons_enable',
-        'migrate_status'        => 'action_migrate_status',
         'migrate_check'         => 'action_migrate_check',
         'migrate_start'         => 'action_migrate_start',
-        'migrate_run'           => 'action_migrate_run',
         'migrate_cancel'        => 'action_migrate_cancel',
         'migrate_forget'        => 'action_migrate_forget',
-        'package_status'         => 'action_package_status',
-        'package_export_start'   => 'action_package_export_start',
-        'package_export_step'    => 'action_package_export_step',
-        'package_chunk'          => 'action_package_chunk',
-        'package_export_discard' => 'action_package_export_discard',
-        'package_upload'         => 'action_package_upload',
-        'package_inspect'        => 'action_package_inspect',
-        'package_import_start'   => 'action_package_import_start',
-        'package_import_cancel'  => 'action_package_import_cancel',
-        'package_import_revert'  => 'action_package_import_revert',
-        'package_import_discard' => 'action_package_import_discard',
     ];
 
     public static function init() {

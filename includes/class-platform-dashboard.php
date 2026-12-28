@@ -39,6 +39,8 @@ class Qwoo_Platform_Dashboard_Base {
     use Qwoo_Platform_Growth;
     use Qwoo_Platform_Exports;
     use Qwoo_Platform_Watch;
+    use Qwoo_Platform_Import;
+    use Qwoo_Platform_Package;
 
     const KEY_OPTION  = 'qwoo_platform_dashboard_key';
     const TOKEN_HEADER = 'X-Qwoo-Platform-Token';
@@ -49,6 +51,20 @@ class Qwoo_Platform_Dashboard_Base {
 
     /** action => method. Anything else is refused. */
     const ACTIONS = [
+        // Store files: "Copy your store", starter designs (trait-platform-package.php, trait-platform-import.php).
+        'migrate_status'        => 'action_migrate_status',
+        'migrate_run'           => 'action_migrate_run',
+        'package_status'         => 'action_package_status',
+        'package_export_start'   => 'action_package_export_start',
+        'package_export_step'    => 'action_package_export_step',
+        'package_chunk'          => 'action_package_chunk',
+        'package_export_discard' => 'action_package_export_discard',
+        'package_upload'         => 'action_package_upload',
+        'package_inspect'        => 'action_package_inspect',
+        'package_import_start'   => 'action_package_import_start',
+        'package_import_cancel'  => 'action_package_import_cancel',
+        'package_import_revert'  => 'action_package_import_revert',
+        'package_import_discard' => 'action_package_import_discard',
         'overview'        => 'action_overview',
         // The 15-minute job's sign of life and what is late (Qwoo_Job_Pulse), for the platform's hourly check.
         'job_pulse'       => 'action_job_pulse',

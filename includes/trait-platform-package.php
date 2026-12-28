@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  * "Copy your store" for the platform dashboard (used by
  * Qwoo_Platform_Dashboard): export files (Qwoo_Store_Package) and bringing
  * one in. An import runs through the move's importer
- * (Qwoo_Platform_Migration) with the file as its source, so the platform's
+ * (Qwoo_Platform_Import) with the file as its source, so the platform's
  * migrate_store job drives it with migrate_run, and the same rules apply:
  * items keep "<file's store>:<old id>", so importing a file from the same
  * store again updates instead of adding copies; nothing is emailed.
@@ -48,31 +48,9 @@ trait Qwoo_Platform_Package {
         } catch ( Throwable $e ) {
             $result = [ 'error' => $e->getMessage() ];
         }
-        self::mig_note( isset( $result['error'] )
+        static::mig_note( isset( $result['error'] )
             ? 'The import is done, but the changes couldn\'t go live by themselves. Open the Store builder and press Publish.'
             : 'The changes are live in your store.' );
-    }
-
-    /**
-     * The file's deals, once its products and categories are here: each with this store's ids, turned off. A deal
-     * that would lose one of its products or categories isn't added (it could become a deal on everything).
-     */
-    protected static function package_deals() {
-        $deals = get_option( 'qwoo_deals_pending' );
-        delete_option( 'qwoo_deals_pending' );
-        if ( ! is_array( $deals ) || ! $deals || ! class_exists( 'Qwoo_Deals' ) ) return;
-        try {
-            $added = Qwoo_Deals::import( $deals, static function ( $kind, $old ) {
-                if ( $kind === 'product' ) return self::mig_post( [ 'product', 'product_variation' ], (int) $old );
-                if ( $kind === 'product_cat' || $kind === 'product_tag' || strpos( (string) $kind, 'pa_' ) === 0 ) return taxonomy_exists( (string) $kind ) ? self::mig_term( (string) $kind, (int) $old ) : 0;
-                return 0;
-            } );
-        } catch ( Throwable $e ) {
-            self::mig_problem( 'The deals weren\'t copied: ' . $e->getMessage() );
-            return;
-        }
-        if ( $added > 0 ) self::mig_note( $added . ( $added === 1 ? ' deal was' : ' deals were' ) . ' added turned off. Look at each one in Marketing → Deals before turning it on.' );
-        if ( $added < count( $deals ) ) self::mig_note( ( count( $deals ) - $added ) . ' of the file\'s deals weren\'t added: their products or categories aren\'t in this store, or this store already has the most deals it can hold.' );
     }
 
     protected static function mig_is_package() {
@@ -81,8 +59,8 @@ trait Qwoo_Platform_Package {
 
     protected static function package_public() {
         Qwoo_Store_Package::cleanup();
-        $s   = self::mig_state();
-        $run = ( $s['source']['kind'] ?? '' ) === 'package' ? self::mig_public( $s ) + [ 'mode' => (string) ( $s['package_mode'] ?? 'add' ) ] : null;
+        $s   = static::mig_state();
+        $run = ( $s['source']['kind'] ?? '' ) === 'package' ? static::mig_public( $s ) + [ 'mode' => (string) ( $s['package_mode'] ?? 'add' ) ] : null;
         // A stopped or failed import: the file can be brought in again.
         $import = Qwoo_Store_Package::import_state();
         if ( ( $import['status'] ?? '' ) === 'importing' && ( ! $run || $run['status'] !== 'running' ) ) {
@@ -96,19 +74,19 @@ trait Qwoo_Platform_Package {
     }
 
     protected static function package_answer( $result ) {
-        return is_wp_error( $result ) ? $result : self::package_public();
+        return is_wp_error( $result ) ? $result : static::package_public();
     }
 
     protected static function action_package_status( array $params ) {
-        return self::package_public();
+        return static::package_public();
     }
 
     protected static function action_package_export_start( array $params ) {
-        return self::package_answer( Qwoo_Store_Package::export_start( (array) ( $params['parts'] ?? [] ) ) );
+        return static::package_answer( Qwoo_Store_Package::export_start( (array) ( $params['parts'] ?? [] ) ) );
     }
 
     protected static function action_package_export_step( array $params ) {
-        return self::package_answer( Qwoo_Store_Package::export_step() );
+        return static::package_answer( Qwoo_Store_Package::export_step() );
     }
 
     protected static function action_package_chunk( array $params ) {
@@ -117,37 +95,37 @@ trait Qwoo_Platform_Package {
 
     protected static function action_package_export_discard( array $params ) {
         Qwoo_Store_Package::export_discard();
-        return self::package_public();
+        return static::package_public();
     }
 
     protected static function action_package_upload( array $params ) {
-        return self::package_answer( Qwoo_Store_Package::upload( $params ) );
+        return static::package_answer( Qwoo_Store_Package::upload( $params ) );
     }
 
     protected static function action_package_inspect( array $params ) {
-        return self::package_answer( Qwoo_Store_Package::inspect() );
+        return static::package_answer( Qwoo_Store_Package::inspect() );
     }
 
     protected static function action_package_import_discard( array $params ) {
-        return self::package_answer( Qwoo_Store_Package::import_discard() );
+        return static::package_answer( Qwoo_Store_Package::import_discard() );
     }
 
     /** { parts, mode }: brings the checked file in. */
     protected static function action_package_import_start( array $params ) {
-        $s = self::mig_state();
+        $s = static::mig_state();
         if ( ( $s['status'] ?? '' ) === 'running' ) {
-            return self::error( 'qwoo_dashboard_busy', ( $s['source']['kind'] ?? '' ) === 'package' ? 'An import is running. Wait for it to finish, or stop it first.' : 'A move is running. Wait for it to finish first.', 409 );
+            return static::error( 'qwoo_dashboard_busy', ( $s['source']['kind'] ?? '' ) === 'package' ? 'An import is running. Wait for it to finish, or stop it first.' : 'A move is running. Wait for it to finish first.', 409 );
         }
         if ( ( $s['source']['kind'] ?? '' ) !== 'package' && ! empty( $s['secret'] ) ) {
-            return self::bad( 'Your old store is still connected in Settings → Move your store in. Finish or disconnect that move first.' );
+            return static::bad( 'Your old store is still connected in Settings → Move your store in. Finish or disconnect that move first.' );
         }
         $file = Qwoo_Store_Package::import_state();
         if ( ( $file['status'] ?? '' ) !== 'checked' || empty( $file['file'] ) ) {
-            return self::bad( 'Upload the file first.' );
+            return static::bad( 'Upload the file first.' );
         }
         $parts = array_values( array_intersect( (array) $file['file']['parts'], array_map( 'strval', (array) ( $params['parts'] ?? [] ) ) ) );
         if ( ! $parts ) {
-            return self::bad( 'Choose what to bring in.' );
+            return static::bad( 'Choose what to bring in.' );
         }
         $mode = ( $params['mode'] ?? '' ) === 'replace' ? 'replace' : 'add';
         $key  = (string) $file['key'];
@@ -211,16 +189,16 @@ trait Qwoo_Platform_Package {
         ];
         update_option( Qwoo_Migration::OPTION, $new, false );
         Qwoo_Store_Package::import_mark( 'importing' );
-        return self::package_public();
+        return static::package_public();
     }
 
     protected static function action_package_import_cancel( array $params ) {
-        $s = self::mig_state();
+        $s = static::mig_state();
         if ( ( $s['source']['kind'] ?? '' ) === 'package' && ( $s['status'] ?? '' ) === 'running' ) {
             $s['status'] = 'cancelled';
             update_option( Qwoo_Migration::OPTION, $s, false );
         }
-        return self::package_public();
+        return static::package_public();
     }
 
     /**
@@ -228,9 +206,9 @@ trait Qwoo_Platform_Package {
      * working it answers 409 with retry: true (the dashboard asks again in a few seconds).
      */
     protected static function action_package_import_revert( array $params ) {
-        $s = self::mig_state();
+        $s = static::mig_state();
         if ( ( $s['source']['kind'] ?? '' ) !== 'package' || ! Qwoo_Import_Snapshot::exists() ) {
-            return self::bad( 'There\'s no import to undo.' );
+            return static::bad( 'There\'s no import to undo.' );
         }
         if ( ( $s['status'] ?? '' ) === 'running' ) {
             $s['status'] = 'cancelled';
@@ -241,12 +219,12 @@ trait Qwoo_Platform_Package {
         }
         $done = Qwoo_Import_Snapshot::restore();
         if ( is_wp_error( $done ) ) return $done;
-        $s = self::mig_state();
+        $s = static::mig_state();
         $s['status']   = 'reverted';
         $s['finished'] = time();
         update_option( Qwoo_Migration::OPTION, $s, false );
         Qwoo_Store_Package::import_mark( 'checked' );
-        return self::package_public();
+        return static::package_public();
     }
 
     /* ---------------- importing (move phases with a file as the source) ---------------- */
@@ -269,7 +247,7 @@ trait Qwoo_Platform_Package {
         if ( ! $id ) {
             $file = Qwoo_Store_Package::media( $old );
             if ( ! $file ) {
-                self::mig_problem( 'A photo or video wasn\'t in the file (it may have been too big): number ' . $old . '.' );
+                static::mig_problem( 'A photo or video wasn\'t in the file (it may have been too big): number ' . $old . '.' );
                 return self::$mig_cache[ $key ] = 0;
             }
             [ $bytes, $meta ] = $file;
@@ -281,9 +259,9 @@ trait Qwoo_Platform_Package {
             // A course's lesson file (PDF, Office, zip…): the file upload, with its own ending.
             $doc = strpos( $mime, 'image/' ) !== 0 && strpos( $mime, 'video/' ) !== 0 && $mime !== 'model/gltf-binary';
             if ( $doc ) $params['name'] = ( $params['name'] !== '' ? $params['name'] : 'file' ) . '.' . strtolower( pathinfo( (string) ( $meta['file'] ?? '' ), PATHINFO_EXTENSION ) );
-            $upload = ( $mime === 'model/gltf-binary' || $doc ) ? self::action_file_upload( $params ) : ( strpos( $mime, 'video/' ) === 0 ? self::action_video_upload( $params ) : self::action_image_upload( $params ) );
+            $upload = ( $mime === 'model/gltf-binary' || $doc ) ? static::action_file_upload( $params ) : ( strpos( $mime, 'video/' ) === 0 ? static::action_video_upload( $params ) : static::action_image_upload( $params ) );
             if ( is_wp_error( $upload ) ) {
-                self::mig_problem( 'A photo or video wasn\'t copied (' . $upload->get_error_message() . '): ' . sanitize_file_name( (string) ( $meta['name'] ?? '' ) ) );
+                static::mig_problem( 'A photo or video wasn\'t copied (' . $upload->get_error_message() . '): ' . sanitize_file_name( (string) ( $meta['name'] ?? '' ) ) );
                 return self::$mig_cache[ $key ] = 0;
             }
             $id = (int) $upload['id'];
@@ -314,7 +292,7 @@ trait Qwoo_Platform_Package {
      * main language's copy (ready if the owner turns that language on).
      */
     protected static function mig_lang_item( $kind, array $item ) {
-        $to = self::mig_swap_lang();
+        $to = static::mig_swap_lang();
         if ( $to === '' || ! is_array( $item['i18n'][ $to ] ?? null ) ) return $item;
         $from = (string) self::$mig['package_lang'];
         $own  = $item['i18n'][ $to ];
@@ -357,7 +335,7 @@ trait Qwoo_Platform_Package {
     }
 
     protected static function mig_save_i18n( $kind, $id, $input, $is_term = false ) {
-        if ( ! self::mig_is_package() ) return;
+        if ( ! static::mig_is_package() ) return;
         $clean = self::mig_i18n( $kind, $input );
         if ( $is_term ) {
             $clean ? update_term_meta( (int) $id, Qwoo_Translations::META, $clean ) : delete_term_meta( (int) $id, Qwoo_Translations::META );
@@ -369,16 +347,16 @@ trait Qwoo_Platform_Package {
     /** The store's own settings in the file: reviews, SEO, languages. */
     protected static function mig_package_settings( array $q ) {
         if ( is_array( $q['reviews'] ?? null ) ) {
-            Qwoo_Reviews::save_settings( $q['reviews'] );
+            if ( class_exists( 'Qwoo_Reviews' ) ) Qwoo_Reviews::save_settings( $q['reviews'] );
         }
         if ( is_array( $q['seo'] ?? null ) ) {
             $seo = Qwoo_Seo::settings();
             $seo['title_pattern']    = mb_substr( sanitize_text_field( (string) ( $q['seo']['title_pattern'] ?? $seo['title_pattern'] ) ), 0, 200 ) ?: $seo['title_pattern'];
             $seo['home_title']       = mb_substr( sanitize_text_field( (string) ( $q['seo']['home_title'] ?? '' ) ), 0, Qwoo_Seo::MAX_TITLE );
             $seo['home_description'] = mb_substr( sanitize_text_field( (string) ( $q['seo']['home_description'] ?? '' ) ), 0, Qwoo_Seo::MAX_DESCRIPTION );
-            $seo['image_id']         = ! empty( $q['seo']['image'] ) ? self::mig_image( $q['seo']['image'] ) : 0;
+            $seo['image_id']         = ! empty( $q['seo']['image'] ) ? static::mig_image( $q['seo']['image'] ) : 0;
             // A template in another language: the file's home title is in the wrong language (the home page's own SEO is swapped).
-            if ( self::mig_swap_lang() !== '' ) $seo['home_title'] = $seo['home_description'] = '';
+            if ( static::mig_swap_lang() !== '' ) $seo['home_title'] = $seo['home_description'] = '';
             update_option( Qwoo_Seo::OPTION, $seo );
         }
         // Settings → Cookie banner: look, texts and rules (templates too).
@@ -393,9 +371,9 @@ trait Qwoo_Platform_Package {
         if ( isset( Qwoo_Store_Language::LANGS[ $main ] ) && $main !== Qwoo_Store_Language::get() ) {
             $done = Qwoo_Store_Language::set( $main, false );
             if ( is_wp_error( $done ) && empty( $done->get_error_data()['saved'] ) ) {
-                self::mig_problem( 'The store\'s language couldn\'t be changed: ' . $done->get_error_message() );
+                static::mig_problem( 'The store\'s language couldn\'t be changed: ' . $done->get_error_message() );
             } else {
-                self::mig_note( 'Your store\'s main language is now the file\'s: ' . $main . '.' );
+                static::mig_note( 'Your store\'s main language is now the file\'s: ' . $main . '.' );
             }
         }
         $langs = (array) ( $q['languages'] ?? [] );
@@ -406,11 +384,11 @@ trait Qwoo_Platform_Package {
         }
         if ( $rows ) {
             if ( ! Qwoo_Store_Language::allowed() ) {
-                self::mig_note( 'The file\'s store sells in more languages. Extra languages are part of the Pro and Plus plans, so they weren\'t added here.' );
+                static::mig_note( 'The file\'s store sells in more languages. Extra languages are part of the Pro and Plus plans, so they weren\'t added here.' );
             } else {
                 $saved = Qwoo_Store_Language::save_extra( $rows );
                 if ( is_wp_error( $saved ) && empty( $saved->get_error_data()['saved'] ) ) {
-                    self::mig_problem( 'The extra languages couldn\'t be added: ' . $saved->get_error_message() );
+                    static::mig_problem( 'The extra languages couldn\'t be added: ' . $saved->get_error_message() );
                 }
             }
         }
@@ -421,22 +399,22 @@ trait Qwoo_Platform_Package {
             update_option( 'timezone_string', $tz );
         }
         // Sell online and Shopper accounts (Settings → General / Sign-in).
-        if ( is_array( $q['shop_mode'] ?? null ) && class_exists( 'Qwoo_Shop_Mode' ) ) {
+        if ( QWOO_HAS_SHOP && is_array( $q['shop_mode'] ?? null ) && class_exists( 'Qwoo_Shop_Mode' ) ) {
             $mode = $q['shop_mode'];
             $done = Qwoo_Shop_Mode::save( $mode, 'shop' );
             if ( ! is_wp_error( $done ) ) Qwoo_Shop_Mode::save( $mode, 'accounts' );
             if ( ! is_wp_error( $done ) && array_key_exists( 'sell', $mode ) && empty( $mode['sell'] ) ) {
-                self::mig_note( 'Selling is off in the file\'s store, so it\'s off here too now (Settings → General → Sell online).' );
+                static::mig_note( 'Selling is off in the file\'s store, so it\'s off here too now (Settings → General → Sell online).' );
             }
         }
         // Products with no price (Products → Product settings).
         if ( is_array( $q['zero_price'] ?? null ) && class_exists( 'Qwoo_Zero_Price' ) ) {
             $done = Qwoo_Zero_Price::save( $q['zero_price'] );
-            if ( is_wp_error( $done ) ) self::mig_problem( 'The settings for products with no price weren\'t copied: ' . $done->get_error_message() );
+            if ( is_wp_error( $done ) ) static::mig_problem( 'The settings for products with no price weren\'t copied: ' . $done->get_error_message() );
         }
         if ( is_array( $q['accessibility'] ?? null ) && class_exists( 'Qwoo_Accessibility' ) ) {
             $done = Qwoo_Accessibility::save( json_decode( wp_json_encode( $q['accessibility'] ), true ) ?: [] );
-            if ( is_wp_error( $done ) ) self::mig_problem( 'The accessibility settings were not copied: ' . $done->get_error_message() );
+            if ( is_wp_error( $done ) ) static::mig_problem( 'The accessibility settings were not copied: ' . $done->get_error_message() );
         }
         if ( is_array( $q['giftcard_rules'] ?? null ) && class_exists( 'Qwoo_Gift_Cards' ) ) {
             update_option( Qwoo_Gift_Cards::RULES, Qwoo_Gift_Cards::clean_rules( $q['giftcard_rules'] ), false );
@@ -467,7 +445,7 @@ trait Qwoo_Platform_Package {
      * services that aren't in the file are turned off (their bookings stay).
      */
     protected static function mig_phase_appointments() {
-        $data = self::mig_fetch( 'appointments' );
+        $data = static::mig_fetch( 'appointments' );
         if ( is_wp_error( $data ) ) {
             return $data;
         }
@@ -487,7 +465,7 @@ trait Qwoo_Platform_Package {
             if ( is_wp_error( $done ) ) {
                 unset( $in['enabled'] );
                 Qwoo_Appointments::save_settings( $in );
-                self::mig_note( 'Appointments aren\'t part of this store\'s plan, so they stay off. The services, team and hours are in place for when they\'re on.' );
+                static::mig_note( 'Appointments aren\'t part of this store\'s plan, so they stay off. The services, team and hours are in place for when they\'re on.' );
             }
         }
 
@@ -496,7 +474,7 @@ trait Qwoo_Platform_Package {
             if ( ! is_array( $p ) ) continue;
             $old = (int) ( $p['id'] ?? 0 );
             $in  = array_intersect_key( $p, array_flip( [ 'name', 'email', 'bio', 'color', 'hours', 'dates', 'calendar', 'notify', 'status' ] ) );
-            $in['photo'] = ! empty( $p['photo'] ) ? self::mig_image( $p['photo'] ) : 0;
+            $in['photo'] = ! empty( $p['photo'] ) ? static::mig_image( $p['photo'] ) : 0;
             $id = (int) ( $team[ $old ] ?? 0 );
             // The same person under the same id (an upgrade from Openly Bookings brought the team with its ids first).
             if ( ( ! $id || ! isset( $have[ $id ] ) ) && isset( $have[ $old ] ) && $same( $have[ $old ]['name'], $in['name'] ?? '' ) ) $id = $old;
@@ -509,7 +487,7 @@ trait Qwoo_Platform_Package {
             if ( $id ) $in['id'] = $id;
             $saved = Qwoo_Appointments::save_staff( $in );
             if ( is_wp_error( $saved ) ) {
-                self::mig_problem( sprintf( 'Team member “%s” wasn\'t added: %s', (string) ( $p['name'] ?? '' ), $saved->get_error_message() ) );
+                static::mig_problem( sprintf( 'Team member “%s” wasn\'t added: %s', (string) ( $p['name'] ?? '' ), $saved->get_error_message() ) );
                 continue;
             }
             $team[ $old ] = (int) $saved['id'];
@@ -523,9 +501,9 @@ trait Qwoo_Platform_Package {
             $old = (int) ( $svc['id'] ?? 0 );
             $in  = $svc;
             unset( $in['id'], $in['product_id'] );
-            $in['image']           = ! empty( $svc['image'] ) ? self::mig_image( $svc['image'] ) : 0;
+            $in['image']           = ! empty( $svc['image'] ) ? static::mig_image( $svc['image'] ) : 0;
             $in['staff']           = array_values( array_filter( array_map( static fn( $o ) => (int) ( $team[ (int) $o ] ?? 0 ), (array) ( $svc['staff'] ?? [] ) ) ) );
-            $in['shop_categories'] = array_values( array_filter( array_map( static fn( $o ) => self::mig_term( 'product_cat', (int) $o ), (array) ( $svc['shop_categories'] ?? [] ) ) ) );
+            $in['shop_categories'] = array_values( array_filter( array_map( static fn( $o ) => static::mig_term( 'product_cat', (int) $o ), (array) ( $svc['shop_categories'] ?? [] ) ) ) );
             $id = (int) ( $svcs[ $old ] ?? 0 );
             // The same service under the same id (an upgrade from Openly Bookings brought the services with their ids first).
             if ( ( ! $id || ! isset( $current[ $id ] ) ) && isset( $current[ $old ] ) && $same( $current[ $old ]['name'], $in['name'] ?? '' ) ) $id = $old;
@@ -538,13 +516,13 @@ trait Qwoo_Platform_Package {
             if ( $id ) $in['id'] = $id;
             $saved = Qwoo_Appointments::save_service( $in );
             if ( is_wp_error( $saved ) ) {
-                self::mig_count( 'appointments', 'skipped' );
-                self::mig_problem( sprintf( 'Service “%s” wasn\'t added: %s', (string) ( $svc['name'] ?? '' ), $saved->get_error_message() ) );
+                static::mig_count( 'appointments', 'skipped' );
+                static::mig_problem( sprintf( 'Service “%s” wasn\'t added: %s', (string) ( $svc['name'] ?? '' ), $saved->get_error_message() ) );
                 continue;
             }
             $svcs[ $old ] = (int) $saved['id'];
             $kept[]       = (int) $saved['id'];
-            self::mig_count( 'appointments', $id ? 'updated' : 'created' );
+            static::mig_count( 'appointments', $id ? 'updated' : 'created' );
         }
         if ( $mode === 'replace' ) {
             $off = 0;
@@ -552,7 +530,7 @@ trait Qwoo_Platform_Package {
                 if ( in_array( (int) $h['id'], $kept, true ) || $h['status'] === 'off' ) continue;
                 if ( ! is_wp_error( Qwoo_Appointments::save_service( [ 'id' => (int) $h['id'], 'status' => 'off' ] ) ) ) $off++;
             }
-            if ( $off ) self::mig_note( sprintf( '%d services that weren\'t in the file were turned off (their bookings stay). Appointments → Services.', $off ) );
+            if ( $off ) static::mig_note( sprintf( '%d services that weren\'t in the file were turned off (their bookings stay). Appointments → Services.', $off ) );
         }
         $maps['staff']     = $team;
         $maps['service']   = $svcs;
@@ -569,18 +547,18 @@ trait Qwoo_Platform_Package {
             $d = $value['data'];
             foreach ( [ '_media' => 'url', '_cover' => 'cover' ] as $ref => $field ) {
                 if ( ! isset( $d[ $ref ] ) ) continue;
-                $id = self::mig_image( $d[ $ref ] );
+                $id = static::mig_image( $d[ $ref ] );
                 if ( $id ) $d[ $field ] = (string) wp_get_attachment_url( $id );
                 unset( $d[ $ref ] );
             }
             if ( $value['type'] === 'products' && isset( $d['ids'] ) ) {
-                $d['ids'] = array_values( array_filter( array_map( static fn( $o ) => self::mig_post( [ 'product' ], (int) $o ), (array) $d['ids'] ) ) );
+                $d['ids'] = array_values( array_filter( array_map( static fn( $o ) => static::mig_post( [ 'product' ], (int) $o ), (array) $d['ids'] ) ) );
             }
             $value['data'] = $d;
             return $value;
         }
         foreach ( $value as $k => $v ) {
-            if ( is_array( $v ) ) $value[ $k ] = self::mig_design_in( $v );
+            if ( is_array( $v ) ) $value[ $k ] = static::mig_design_in( $v );
         }
         return $value;
     }
@@ -590,65 +568,23 @@ trait Qwoo_Platform_Package {
      * audiences, store emails and their look, saved blocks, email settings, the automations'
      * emails and draft emails, then the automations (they come in turned off).
      */
-    /**
-     * Openly Courses from the file: each course (brought in before = updated), its pictures and files, then which of
-     * this store's products give access. Needs Openly Courses on for this store.
-     */
-    protected static function mig_phase_courses() {
-        $data = self::mig_fetch( 'courses' );
-        if ( is_wp_error( $data ) ) return $data;
-        if ( ! class_exists( 'Qwoo_Courses' ) || ! Qwoo_Courses::on() ) {
-            if ( ! empty( $data['courses'] ) ) self::mig_note( 'Openly Courses isn\'t on for this store, so the courses in the file weren\'t added.' );
-            return true;
-        }
-        $map = [];
-        foreach ( (array) ( $data['courses'] ?? [] ) as $c ) {
-            if ( ! is_array( $c ) || ! is_array( $c['data'] ?? null ) ) continue;
-            $old = (int) ( $c['id'] ?? 0 );
-            $d   = $c['data'];
-            $d['image'] = ! empty( $d['image'] ) ? self::mig_image( $d['image'] ) : 0;
-            foreach ( (array) ( $d['modules'] ?? [] ) as $mi => $m ) {
-                foreach ( (array) ( $m['lessons'] ?? [] ) as $li => $l ) {
-                    $d['modules'][ $mi ]['lessons'][ $li ]['files'] = array_values( array_filter( array_map( [ __CLASS__, 'mig_image' ], (array) ( $l['files'] ?? [] ) ) ) );
-                    if ( ( $l['video']['source'] ?? '' ) === 'media' ) $d['modules'][ $mi ]['lessons'][ $li ]['video']['value'] = ! empty( $l['video']['value'] ) ? self::mig_image( $l['video']['value'] ) : 0;
-                }
-            }
-            $id    = $old ? self::mig_post( 'qwoo_course', $old ) : 0;
-            $saved = Qwoo_Courses::dashboard( [ 'op' => 'save', 'params' => [ 'id' => $id, 'title' => (string) ( $c['title'] ?? '' ), 'slug' => (string) ( $c['slug'] ?? '' ), 'status' => (string) ( $c['status'] ?? 'draft' ) ] + $d ] );
-            if ( is_wp_error( $saved ) ) {
-                self::mig_count( 'courses', 'skipped' );
-                self::mig_problem( sprintf( 'Course “%s” wasn\'t added: %s', (string) ( $c['title'] ?? '' ), $saved->get_error_message() ) );
-                continue;
-            }
-            if ( $old ) update_post_meta( (int) $saved['id'], Qwoo_Migration::META, self::mig_ref( $old ) );
-            $map[ $old ] = (int) $saved['id'];
-            self::mig_count( 'courses', $id ? 'updated' : 'created' );
-        }
-        foreach ( (array) ( $data['products'] ?? [] ) as $old_product => $link ) {
-            $pid = self::mig_post( 'product', (int) $old_product );
-            if ( ! $pid ) continue;
-            $ids = array_values( array_filter( array_map( static fn( $o ) => (int) ( $map[ (int) $o ] ?? 0 ), (array) ( $link['courses'] ?? [] ) ) ) );
-            if ( $ids ) Qwoo_Courses::link_product( $pid, $ids, (int) ( $link['days'] ?? 0 ) );
-        }
-        return true;
-    }
 
     protected static function mig_phase_marketing() {
-        $data = self::mig_fetch( 'marketing' );
+        $data = static::mig_fetch( 'marketing' );
         if ( is_wp_error( $data ) ) {
             return $data;
         }
         $maps  = (array) ( self::$mig['maps'] ?? [] );
         $camps = (array) ( $maps['campaign'] ?? [] );
         $svcs  = (array) ( $maps['service'] ?? [] );
-        $prod  = static fn( $o ) => self::mig_post( [ 'product' ], (int) $o );
-        $cat   = static fn( $o ) => self::mig_term( 'product_cat', (int) $o );
+        $prod  = static fn( $o ) => static::mig_post( [ 'product' ], (int) $o );
+        $cat   = static fn( $o ) => static::mig_term( 'product_cat', (int) $o );
 
         // Own events first: audiences and automations can start from them.
         if ( is_array( $data['events'] ?? null ) && class_exists( 'Qwoo_Events' ) ) {
             $wanted = count( (array) ( $data['events']['own'] ?? [] ) );
             $got    = Qwoo_Events::import( $data['events'] );
-            if ( $wanted > $got ) self::mig_note( sprintf( '%d of the file\'s own events weren\'t added (they\'re part of the Pro and Plus plans, or the store has 30 already).', $wanted - $got ) );
+            if ( $wanted > $got ) static::mig_note( sprintf( '%d of the file\'s own events weren\'t added (they\'re part of the Pro and Plus plans, or the store has 30 already).', $wanted - $got ) );
         }
 
         if ( is_array( $data['audiences'] ?? null ) && class_exists( 'Qwoo_Personalization' ) ) {
@@ -662,8 +598,8 @@ trait Qwoo_Platform_Package {
                 $list[] = $a;
             }
             $got = Qwoo_Personalization::import_audiences( $list );
-            if ( count( $list ) > $got ) self::mig_note( sprintf( '%d audiences weren\'t added: their conditions point at products or categories that didn\'t come in.', count( $list ) - $got ) );
-            for ( $i = 0; $i < $got; $i++ ) self::mig_count( 'marketing', 'created' );
+            if ( count( $list ) > $got ) static::mig_note( sprintf( '%d audiences weren\'t added: their conditions point at products or categories that didn\'t come in.', count( $list ) - $got ) );
+            for ( $i = 0; $i < $got; $i++ ) static::mig_count( 'marketing', 'created' );
         }
 
         if ( class_exists( 'Qwoo_Store_Emails' ) ) {
@@ -681,12 +617,12 @@ trait Qwoo_Platform_Package {
                 ];
                 if ( array_key_exists( 'on', $row ) ) $set['on'] = ! empty( $row['on'] );
                 if ( $catalog[ $id ]['group'] !== 'team' || $set['to'] ) Qwoo_Store_Emails::save_settings( $set );
-                if ( ! empty( $row['design'] ) ) Qwoo_Store_Emails::save_design( [ 'id' => (string) $id, 'design' => self::mig_design_in( $row['design'] ) ] );
+                if ( ! empty( $row['design'] ) ) Qwoo_Store_Emails::save_design( [ 'id' => (string) $id, 'design' => static::mig_design_in( $row['design'] ) ] );
             }
             if ( is_array( $data['email_style'] ?? null ) ) {
                 $style = $data['email_style'];
                 if ( ! empty( $style['_logo'] ) ) {
-                    $logo          = self::mig_image( $style['_logo'] );
+                    $logo          = static::mig_image( $style['_logo'] );
                     $style['logo'] = $logo ? (string) wp_get_attachment_url( $logo ) : '';
                 } elseif ( strpos( (string) ( $style['logo'] ?? '' ), '/wp-content/uploads/' ) !== false ) {
                     // The other store's photo that wasn't in the file: the Store builder logo is used.
@@ -698,7 +634,7 @@ trait Qwoo_Platform_Package {
             $names = array_map( static fn( $b ) => (string) ( $b['name'] ?? '' ), Qwoo_Store_Emails::saved_blocks() );
             foreach ( array_reverse( (array) ( $data['saved_blocks'] ?? [] ) ) as $b ) {
                 if ( ! is_array( $b ) || in_array( (string) ( $b['name'] ?? '' ), $names, true ) ) continue;
-                if ( is_wp_error( Qwoo_Store_Emails::save_block( [ 'name' => (string) ( $b['name'] ?? '' ), 'block' => self::mig_design_in( $b['block'] ?? [] ) ] ) ) ) break;
+                if ( is_wp_error( Qwoo_Store_Emails::save_block( [ 'name' => (string) ( $b['name'] ?? '' ), 'block' => static::mig_design_in( $b['block'] ?? [] ) ] ) ) ) break;
             }
         }
 
@@ -713,16 +649,16 @@ trait Qwoo_Platform_Package {
                 if ( ( $in['segment'] ?? '' ) === 'saved_audience' && ! ( class_exists( 'Qwoo_Personalization' ) && Qwoo_Personalization::exists( (string) ( $in['audience_id'] ?? '' ) ) ) ) {
                     $in['segment'] = 'all';
                 }
-                $in['design'] = self::mig_design_in( $c['design'] ?? [] );
+                $in['design'] = static::mig_design_in( $c['design'] ?? [] );
                 $id = (int) ( $camps[ $old ] ?? 0 );
                 if ( $id && Qwoo_Email_Marketing::campaign_row( $id ) ) $in['id'] = $id;
                 $saved = Qwoo_Email_Marketing::save_campaign( $in, ( $c['kind'] ?? '' ) === 'flow' ? 'flow' : 'campaign' );
                 if ( is_wp_error( $saved ) ) {
-                    self::mig_problem( sprintf( 'The email “%s” wasn\'t added: %s', (string) ( $c['name'] ?? $c['subject'] ?? '' ), $saved->get_error_message() ) );
+                    static::mig_problem( sprintf( 'The email “%s” wasn\'t added: %s', (string) ( $c['name'] ?? $c['subject'] ?? '' ), $saved->get_error_message() ) );
                     continue;
                 }
                 $camps[ $old ] = (int) $saved['id'];
-                self::mig_count( 'marketing', $id ? 'updated' : 'created' );
+                static::mig_count( 'marketing', $id ? 'updated' : 'created' );
             }
             $maps['campaign']  = $camps;
             self::$mig['maps'] = $maps;
@@ -755,11 +691,11 @@ trait Qwoo_Platform_Package {
             }
             $got = Qwoo_Automations::import( $flows );
             if ( $got < 0 ) {
-                self::mig_note( 'Automations aren\'t part of this store\'s plan, so the file\'s automations weren\'t added.' );
+                static::mig_note( 'Automations aren\'t part of this store\'s plan, so the file\'s automations weren\'t added.' );
             } else {
-                if ( $got ) self::mig_note( 'The automations came in turned off. Check each one in Marketing → Automations, then turn it on.' );
-                if ( count( $flows ) > $got ) self::mig_problem( sprintf( '%d automations weren\'t added: what starts them (an audience, an event or a service) didn\'t come in.', count( $flows ) - $got ) );
-                for ( $i = 0; $i < $got; $i++ ) self::mig_count( 'marketing', 'created' );
+                if ( $got ) static::mig_note( 'The automations came in turned off. Check each one in Marketing → Automations, then turn it on.' );
+                if ( count( $flows ) > $got ) static::mig_problem( sprintf( '%d automations weren\'t added: what starts them (an audience, an event or a service) didn\'t come in.', count( $flows ) - $got ) );
+                for ( $i = 0; $i < $got; $i++ ) static::mig_count( 'marketing', 'created' );
             }
         }
         if ( class_exists( 'Qwoo_Custom_Code' ) ) Qwoo_Custom_Code::touch();
@@ -768,20 +704,20 @@ trait Qwoo_Platform_Package {
 
     /** The Store builder from the file: its photos first, then the settings with this store's IDs. */
     protected static function mig_phase_builder() {
-        $data = self::mig_fetch( 'builder' );
+        $data = static::mig_fetch( 'builder' );
         if ( is_wp_error( $data ) ) {
             return $data;
         }
         $refs  = (array) ( $data['refs'] ?? [] );
         $media = array_values( array_filter( array_map( 'intval', (array) ( $refs['media'] ?? [] ) ) ) );
         $pos   = (int) ( self::$mig['cursor'] ?? 0 );
-        while ( $pos < count( $media ) && self::mig_time_left() > 4 ) {
-            self::mig_package_media( [ 'id' => $media[ $pos ] ] );
+        while ( $pos < count( $media ) && static::mig_time_left() > 4 ) {
+            static::mig_package_media( [ 'id' => $media[ $pos ] ] );
             $pos++;
             self::$mig['cursor'] = $pos;
         }
         if ( $pos < count( $media ) ) {
-            self::mig_save();
+            static::mig_save();
             return false;
         }
         $by_slug = static function ( $kind, $old ) use ( $refs ) {
@@ -801,31 +737,31 @@ trait Qwoo_Platform_Package {
                 case 'staff':
                     return (int) ( self::$mig['maps']['staff'][ (int) $old ] ?? 0 );
                 case 'media':
-                    return self::mig_package_media( [ 'id' => $old ] );
+                    return static::mig_package_media( [ 'id' => $old ] );
                 case 'product':
-                    return self::mig_post( [ 'product' ], $old ) ?: $by_slug( $kind, $old );
+                    return static::mig_post( [ 'product' ], $old ) ?: $by_slug( $kind, $old );
                 case 'category':
-                    return self::mig_term( 'product_cat', $old ) ?: $by_slug( $kind, $old );
+                    return static::mig_term( 'product_cat', $old ) ?: $by_slug( $kind, $old );
                 case 'tag':
-                    return self::mig_term( 'product_tag', $old ) ?: $by_slug( $kind, $old );
+                    return static::mig_term( 'product_tag', $old ) ?: $by_slug( $kind, $old );
                 case 'blog_category':
-                    return self::mig_term( 'category', $old ) ?: $by_slug( $kind, $old );
+                    return static::mig_term( 'category', $old ) ?: $by_slug( $kind, $old );
             }
             return 0;
         };
         $mode   = (string) ( self::$mig['package_mode'] ?? 'add' );
-        $to     = self::mig_swap_lang();
+        $to     = static::mig_swap_lang();
         if ( $to !== '' && is_array( $data['options'] ?? null ) ) {
             $data['options'] = Shop_Settings_Builder::package_swap_language( $data['options'], (string) self::$mig['package_lang'], $to );
         }
         $result = Shop_Settings_Builder::package_builder_import( $data, $map, $mode );
         for ( $i = 0; $i < (int) $result['pages']; $i++ ) {
-            self::mig_count( 'builder', $mode === 'replace' ? 'updated' : 'created' );
+            static::mig_count( 'builder', $mode === 'replace' ? 'updated' : 'created' );
         }
         if ( $result['skipped'] ) {
-            self::mig_note( 'These pages weren\'t added because your store already has a page at the same address (or one with the same role): ' . implode( ', ', array_slice( $result['skipped'], 0, 20 ) ) . '.' );
+            static::mig_note( 'These pages weren\'t added because your store already has a page at the same address (or one with the same role): ' . implode( ', ', array_slice( $result['skipped'], 0, 20 ) ) . '.' );
         }
-        if ( empty( self::$mig['package_publish'] ) && ( $mode === 'replace' || $result['pages'] > 0 ) ) self::mig_note( $mode === 'replace'
+        if ( empty( self::$mig['package_publish'] ) && ( $mode === 'replace' || $result['pages'] > 0 ) ) static::mig_note( $mode === 'replace'
             ? 'Your Store builder now has the file\'s design and pages. Open the Store builder and publish to put them live.'
             : 'The file\'s pages were added to your Store builder as drafts. Publish them when they\'re ready.' );
         return true;

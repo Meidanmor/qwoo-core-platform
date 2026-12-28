@@ -145,7 +145,7 @@ trait SB_Template_Import {
      */
     public static function apply_setup_settings( array $setup, string $lang = '' ): void {
         $country = strtoupper( (string) ( $setup['country'] ?? '' ) );
-        if ( preg_match( '/^[A-Z]{2}$/', $country ) && function_exists( 'WC' ) && isset( qwoo_countries()[ $country ] ) ) {
+        if ( preg_match( '/^[A-Z]{2}$/', $country ) && ( ! QWOO_HAS_SHOP || function_exists( 'WC' ) ) && isset( qwoo_countries()[ $country ] ) ) {
             update_option( 'woocommerce_default_country', $country );
             if ( $country === 'IL' ) {
                 update_option( 'woocommerce_currency', 'ILS' );
@@ -155,7 +155,7 @@ trait SB_Template_Import {
         }
         // An explicit currency (the prompt setup) wins over the country's.
         $currency = strtoupper( (string) ( $setup['currency'] ?? '' ) );
-        if ( preg_match( '/^[A-Z]{3}$/', $currency ) && function_exists( 'get_woocommerce_currencies' ) && isset( qwoo_currencies()[ $currency ] ) ) {
+        if ( preg_match( '/^[A-Z]{3}$/', $currency ) && ( ! QWOO_HAS_SHOP || function_exists( 'get_woocommerce_currencies' ) ) && isset( qwoo_currencies()[ $currency ] ) ) {
             update_option( 'woocommerce_currency', $currency );
         }
         foreach ( [ 'address1' => 'woocommerce_store_address', 'city' => 'woocommerce_store_city', 'postcode' => 'woocommerce_store_postcode' ] as $key => $option ) {
@@ -386,7 +386,7 @@ trait SB_Template_Import {
         $country = strtoupper( (string) ( $setup['country'] ?? '' ) );
         if ( $country === '' && $lang === 'he' ) $country = 'IL';
         $default_country = in_array( (string) get_option( 'woocommerce_default_country', '' ), [ '', 'US', 'US:CA' ], true );
-        if ( preg_match( '/^[A-Z]{2}$/', $country ) && function_exists( 'WC' ) && isset( qwoo_countries()[ $country ] ) ) {
+        if ( preg_match( '/^[A-Z]{2}$/', $country ) && ( ! QWOO_HAS_SHOP || function_exists( 'WC' ) ) && isset( qwoo_countries()[ $country ] ) ) {
             if ( $default_country ) {
                 update_option( 'woocommerce_default_country', $country );
                 $filled[] = 'country';
@@ -396,7 +396,7 @@ trait SB_Template_Import {
         }
         $currency = strtoupper( (string) ( $setup['currency'] ?? '' ) );
         if ( $currency === '' && $country === 'IL' ) $currency = 'ILS';
-        if ( preg_match( '/^[A-Z]{3}$/', $currency ) && function_exists( 'get_woocommerce_currencies' ) && isset( qwoo_currencies()[ $currency ] ) ) {
+        if ( preg_match( '/^[A-Z]{3}$/', $currency ) && ( ! QWOO_HAS_SHOP || function_exists( 'get_woocommerce_currencies' ) ) && isset( qwoo_currencies()[ $currency ] ) ) {
             $now = (string) get_option( 'woocommerce_currency', 'USD' );
             if ( $now === 'USD' && $currency !== 'USD' ) {
                 update_option( 'woocommerce_currency', $currency );

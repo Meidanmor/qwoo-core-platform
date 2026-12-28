@@ -43,6 +43,11 @@ trait SB_Menus {
     /** The builtins a new store's header menu starts with (not the blog: it may have no posts yet). */
     private static $menu_default_builtins = [ 'home', 'products', 'cart', 'checkout', 'account' ];
 
+    /** The built-in pages there are here: a website without a store has no products, cart, checkout or accounts. */
+    private static function menu_builtins() {
+        return QWOO_HAS_SHOP ? self::$menu_builtins : array_diff_key( self::$menu_builtins, array_flip( [ 'products', 'cart', 'checkout', 'account' ] ) );
+    }
+
     /** The menus as stored, or the defaults for a store that never saved any. */
     private static function menus_of( array $options ) {
         $menus = $options['menus'] ?? null;
@@ -89,10 +94,10 @@ trait SB_Menus {
         $item = static fn( $type, $ref ) => [ 'id' => self::new_id( 'mi' ), 'type' => $type, 'ref' => (string) $ref, 'label' => '', 'url' => '', 'new_tab' => false, 'children' => [] ];
 
         $main_items = [];
-        foreach ( self::$menu_default_builtins as $key ) {
+        foreach ( array_intersect( self::$menu_default_builtins, array_keys( self::menu_builtins() ) ) as $key ) {
             $main_items[] = $item( 'builtin', $key );
         }
-        $footer_items = [ $item( 'builtin', 'products' ) ];
+        $footer_items = QWOO_HAS_SHOP ? [ $item( 'builtin', 'products' ) ] : [];
 
         // Pages that had the old "Show in the menu / footer" ticks.
         foreach ( self::custom_pages_of( $options ) as $page ) {
@@ -211,7 +216,8 @@ trait SB_Menus {
         switch ( $item['type'] ?? '' ) {
             case 'builtin':
                 // The label in the store's language ("Cart" → "עגלה").
-                return isset( self::$menu_builtins[ $ref ] ) ? [ Qwoo_I18n::t( self::$menu_builtins[ $ref ][0] ), self::$menu_builtins[ $ref ][1] ] : [ '', '' ];
+                $builtins = self::menu_builtins();
+                return isset( $builtins[ $ref ] ) ? [ Qwoo_I18n::t( $builtins[ $ref ][0] ), $builtins[ $ref ][1] ] : [ '', '' ];
             case 'page':
                 if ( ! isset( $paths[ $ref ] ) ) return [ '', '' ];
                 return [ (string) ( $titles[ $ref ] ?? '' ), '/' . $paths[ $ref ] ];

@@ -122,6 +122,8 @@ class Qwoo_I18n {
         'Apply to my cart' => 'להפעיל בעגלה שלי',
         'A special offer for you' => 'הצעה מיוחדת בשבילך',
         'Book a time' => 'קביעת תור',
+        'Contact us' => 'צרו קשר',
+        'Terms of use' => 'תנאי שימוש',
         'Book' => 'קביעת תור',
         'Reviews' => 'ביקורות',
         'Book now' => 'לקביעת תור',

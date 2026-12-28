@@ -52,7 +52,8 @@ trait SB_Store_Pages {
         }
         $review = [];
         if ( $legal ) {
-            foreach ( [ 'privacy', 'terms', 'returns' ] as $role ) {
+            // A website without a store has nothing to ship or return.
+            foreach ( QWOO_HAS_SHOP ? [ 'privacy', 'terms', 'returns' ] : [ 'privacy', 'terms' ] as $role ) {
                 if ( ! in_array( $role, $roles, true ) ) {
                     // Live from the start (user, 2026-10-30); the Overview asks the owner to read them.
                     $add[]    = self::store_page_template( $role, (string) $name ) + [ 'id' => self::new_id( 'pg' ), 'parent' => '', 'status' => 'publish', 'seo' => [] ];
@@ -85,6 +86,13 @@ trait SB_Store_Pages {
             'btn_url'  => $fresh ? '' : (string) ( $btn['url'] ?? '' ),
         ];
         $sections = array_values( array_filter( (array) ( $old['sections'] ?? [] ), 'is_array' ) );
+        if ( ! $sections && ! QWOO_HAS_SHOP ) {
+            // A website: a way to write to the business.
+            $sections[] = [ 'id' => self::new_id( 'sec' ), 'label' => Qwoo_I18n::t( 'Contact us' ), 'enabled' => true, 'style' => [ 'anchor_id' => 'contact' ], 'blocks' => [
+                self::store_page_block( 'heading', [ 'title' => Qwoo_I18n::t( 'Contact us' ), 'tag' => 'h2', 'alignment' => 'center' ] ),
+                self::store_page_block( 'form', [ 'form_type' => 'contact' ] ),
+            ] ];
+        }
         if ( ! $sections ) {
             // Nothing else on the homepage yet: the newest products.
             $sections[] = [ 'id' => self::new_id( 'sec' ), 'label' => Qwoo_I18n::t( 'Products' ), 'enabled' => true, 'style' => [], 'blocks' => [
@@ -95,8 +103,8 @@ trait SB_Store_Pages {
         array_unshift( $sections, self::hero_section( [
             'title'    => trim( wp_strip_all_tags( $hero['title'] ) ) !== '' ? $hero['title'] : $facts['name_plain'],
             'text'     => trim( $hero['text'] ) !== '' ? $hero['text'] : $facts['description'],
-            'btn_text' => $hero['btn_text'] !== '' ? $hero['btn_text'] : Qwoo_I18n::t( 'Our products' ),
-            'btn_url'  => $hero['btn_url'] !== '' ? $hero['btn_url'] : '/products',
+            'btn_text' => $hero['btn_text'] !== '' ? $hero['btn_text'] : Qwoo_I18n::t( QWOO_HAS_SHOP ? 'Our products' : 'Contact us' ),
+            'btn_url'  => $hero['btn_url'] !== '' ? $hero['btn_url'] : ( QWOO_HAS_SHOP ? '/products' : '#contact' ),
             'image_id' => (int) ( $old['hero_image_id'] ?? 0 ),
         ] ) );
         return [
@@ -170,7 +178,8 @@ trait SB_Store_Pages {
         if ( 'menu' === $kind ) {
             $pin   = $held( [ $b( 'push_notifications', [ 'layout' => 'card' ] ) ], [ 'drawer_pin' => true ] );
             $pin['style']['padding']['desktop']['top'] = '12';
-            return [
+            // A website without a store sends no notifications.
+            return array_slice( [
                 $held( [
                     $b( 'menu_widget', [
                         'menu_id' => (string) $menu_id, 'layout' => $rwd( 'folding' ), 'enable_mobile_menu' => false,
@@ -182,7 +191,7 @@ trait SB_Store_Pages {
                     $b( 'language_switcher', [ 'display' => 'flag_name' ] ),
                 ] ),
                 $pin,
-            ];
+            ], 0, QWOO_HAS_SHOP ? 2 : 1 );
         }
         if ( 'cart' === $kind ) {
             $bottom = $held( [
@@ -338,9 +347,7 @@ trait SB_Store_Pages {
         $right = $nested( [ 'width_mode' => 'full', 'padding_preset' => 'none' ] + $row( 'flex-start', '5', 'nowrap' ), [
             self::store_page_block( 'language_switcher', [ 'display' => 'flag' ], $hide( false, true, true ) ),
             $phone_menu,
-            self::store_page_block( 'account_widget', [ 'icon' => 'person_outline' ] ),
-            $wishlist,
-            $cart,
+            ...( QWOO_HAS_SHOP ? [ self::store_page_block( 'account_widget', [ 'icon' => 'person_outline' ] ), $wishlist, $cart ] : [] ),
         ] );
         $section = [ 'id' => self::new_id( 'sec' ), 'label' => Qwoo_I18n::t( 'Header' ), 'enabled' => true, 'style' => [
             'width_mode'     => 'contained',
@@ -477,6 +484,10 @@ trait SB_Store_Pages {
             'terms'   => [ 'Terms of service', 'terms-of-service' ],
             'returns' => [ 'Shipping & returns', 'shipping-and-returns' ],
         ];
+        if ( ! QWOO_HAS_SHOP ) {
+            unset( $titles['returns'] );
+            $titles['terms'] = [ 'Terms of use', 'terms-of-use' ];
+        }
         if ( ! isset( $titles[ $role ] ) ) {
             return null;
         }
@@ -571,6 +582,9 @@ trait SB_Store_Pages {
     }
 
     private static function legal_text( $role, $lang = 'en' ) {
+        if ( ! QWOO_HAS_SHOP ) {
+            return self::website_legal_text( $role, $lang );
+        }
         if ( $lang === 'he' ) {
             return self::legal_text_he( $role );
         }
@@ -749,6 +763,122 @@ HTML;
 <p>אחרי שנקבל ונבדוק את ההחזרה, נזכה אותך באמצעי התשלום המקורי תוך [14] ימים.</p>
 <h2>פריטים פגומים או שגויים</h2>
 <p>אם משהו הגיע פגום או שאינו מה שהזמנת, כתבו לנו תוך [7] ימים עם תמונה, ו־{name} יתקנו את זה בלי עלות.</p>
+HTML;
+    }
+
+    /** The same pages for a website without a store (messages, bookings and the newsletter; nothing is sold on it). */
+    private static function website_legal_text( $role, $lang ) {
+        if ( $lang === 'he' ) {
+            if ( $role === 'privacy' ) {
+                return <<<'HTML'
+<p><em>עודכן לאחרונה: {today}</em></p>
+<p>המדיניות הזו מסבירה איזה מידע אישי {name} ("אנחנו") אוספים באתר, איך אנחנו משתמשים בו ואילו בחירות יש לך.</p>
+<h2>מי אנחנו</h2>
+<p>{name}, {address}. בכל שאלה על המידע שלך אפשר לכתוב לנו: {email}.</p>
+<h2>מה אנחנו אוספים</h2>
+<ul>
+<li><strong>הודעות:</strong> מה ששולחים לנו בטפסים, באימייל או בצ׳אט, כולל השם ופרטי הקשר שמסרת.</li>
+<li><strong>תורים:</strong> אם קבעת תור באתר, השם, האימייל, הטלפון ופרטי התור.</li>
+<li><strong>ניוזלטר:</strong> אם נרשמת לעדכונים, כתובת האימייל שלך.</li>
+<li><strong>מכשיר ושימוש:</strong> מידע טכני בסיסי (כמו הדפדפן והעמודים שנצפו) ששומר על האתר עובד ומאובטח.</li>
+</ul>
+<h2>איך אנחנו משתמשים בו</h2>
+<ul>
+<li>כדי לענות לפניות ולתת שירות.</li>
+<li>כדי לקבוע תורים, ולשלוח אישורים ותזכורות עליהם.</li>
+<li>כדי לשמור על אבטחת האתר ולמנוע ספאם.</li>
+<li>כדי לשלוח חדשות ועדכונים, רק אם הסכמת לקבל אותם. אפשר להפסיק בכל זמן.</li>
+<li>כדי לעמוד בחובות שלנו לפי החוק.</li>
+</ul>
+<h2>עם מי אנחנו משתפים אותו</h2>
+<p>רק עם השירותים שעוזרים לנו להפעיל את האתר, ורק את מה שהם צריכים: ספקי אימייל ואחסון. אנחנו לא מוכרים מידע אישי.</p>
+<h2>עוגיות ואחסון בדפדפן</h2>
+<p>אנחנו משתמשים בעוגיות ובאחסון של הדפדפן כדי לזכור את הבחירה לגבי עוגיות וכדי שהאתר יעבוד כמו שצריך. אם נשתמש בכלי ניתוח או פרסום, נבקש את הסכמתך קודם, ואפשר לשנות את הבחירה בכל זמן.</p>
+<h2>כמה זמן אנחנו שומרים אותו</h2>
+<p>אנחנו שומרים מידע רק כל עוד הוא נחוץ למטרות שלמעלה, או כל עוד החוק מחייב.</p>
+<h2>הזכויות שלך</h2>
+<p>אפשר לבקש לעיין במידע שאנחנו שומרים עליך, לתקן אותו, למחוק אותו או לקבל עותק שלו. אפשר גם להתנגד לשימוש בו או לבטל הסכמה. כתבו לנו לכתובת {email} ונענה תוך [30] ימים. אפשר גם להגיש תלונה לרשות להגנת הפרטיות.</p>
+<h2>שינויים</h2>
+<p>ייתכן שנעדכן את המדיניות מדי פעם. התאריך למעלה מראה מתי היא שונתה לאחרונה.</p>
+HTML;
+            }
+            return <<<'HTML'
+<p><em>עודכן לאחרונה: {today}</em></p>
+<p>התנאים האלה חלים על השימוש באתר של {name} ("אנחנו"). השימוש באתר הוא הסכמה להם.</p>
+<h2>עלינו</h2>
+<p>{name}, {address}. ליצירת קשר: {email}.</p>
+<h2>השימוש באתר</h2>
+<p>אפשר לגלוש באתר, ליצור איתנו קשר ולהשתמש בו לצרכים אישיים ועסקיים רגילים. אין להשתמש בו באופן שפוגע בו, באחרים או בחוק.</p>
+<h2>המידע באתר</h2>
+<p>אנחנו משתדלים שהמידע באתר יהיה נכון ומעודכן, אבל ייתכנו טעויות או שינויים. מחירים וזמינות שמופיעים באתר עשויים להשתנות עד לאישור שלנו. לפני החלטה חשובה כדאי לשאול אותנו.</p>
+<h2>קביעת תורים</h2>
+<p>אם קבעת תור באתר, נשלח אליך אישור. אם אי אפשר להגיע, כדאי לבטל או לשנות את התור מוקדם ככל האפשר. גם אנחנו עשויים לשנות תור, ואז נעדכן אותך.</p>
+<h2>תוכן וזכויות יוצרים</h2>
+<p>הטקסטים, התמונות והעיצוב באתר שייכים לנו או לבעלי הזכויות בהם. אין להעתיק או לפרסם אותם בלי אישור.</p>
+<h2>קישורים לאתרים אחרים</h2>
+<p>באתר עשויים להיות קישורים לאתרים אחרים. איננו אחראים לתוכן שלהם.</p>
+<h2>אחריות</h2>
+<p>ככל שהחוק מתיר, איננו אחראים לנזקים עקיפים שנגרמו מהשימוש באתר. אין באמור כדי להגביל אחריות שהחוק אינו מאפשר להגביל.</p>
+<h2>דין וסמכות שיפוט</h2>
+<p>על התנאים האלה חלים דיני [מדינת ישראל]. סמכות השיפוט נתונה לבתי המשפט ב[עיר], אלא אם החוק קובע אחרת.</p>
+<h2>שינויים</h2>
+<p>ייתכן שנעדכן את התנאים. הנוסח שמופיע בעמוד הזה הוא שחל.</p>
+HTML;
+        }
+        if ( $role === 'privacy' ) {
+            return <<<'HTML'
+<p><em>Last updated: {today}</em></p>
+<p>This policy explains what personal information {name} ("we") collects on this website, how we use it and the choices you have.</p>
+<h2>Who we are</h2>
+<p>{name}, {address}. For any question about your information, write to us at {email}.</p>
+<h2>What we collect</h2>
+<ul>
+<li><strong>Messages:</strong> what you send us through our forms, email or chat, including your name and contact details.</li>
+<li><strong>Bookings:</strong> if you book a time on this website, your name, email, phone number and the details of the booking.</li>
+<li><strong>Newsletter:</strong> if you sign up for updates, your email address.</li>
+<li><strong>Device and usage:</strong> basic technical information (like your browser and pages viewed) that keeps the website working and secure.</li>
+</ul>
+<h2>How we use it</h2>
+<ul>
+<li>To answer your messages and help you.</li>
+<li>To manage your bookings and send confirmations and reminders about them.</li>
+<li>To keep the website secure and prevent spam.</li>
+<li>To send you news and updates, only if you agreed to receive them. You can stop at any time.</li>
+<li>To meet our legal obligations.</li>
+</ul>
+<h2>Who we share it with</h2>
+<p>Only with the services that help us run the website, and only what they need: email and hosting providers. We don't sell your personal information.</p>
+<h2>Cookies and local storage</h2>
+<p>We use cookies and your browser's storage to remember your cookie choice and to make the website work properly. If we use analytics or advertising tools, we ask for your consent first, and you can change your choice at any time.</p>
+<h2>How long we keep it</h2>
+<p>We keep information only as long as we need it for the reasons above, or as long as the law requires.</p>
+<h2>Your rights</h2>
+<p>You can ask to see the information we hold about you, correct it, delete it, or receive a copy. You can also object to how we use it or withdraw your consent. Write to us at {email} and we'll answer within [30] days. You may also complain to your local data protection authority.</p>
+<h2>Changes</h2>
+<p>We may update this policy from time to time. The date at the top shows when it last changed.</p>
+HTML;
+        }
+        return <<<'HTML'
+<p><em>Last updated: {today}</em></p>
+<p>These terms apply to your use of the website of {name} ("we"). By using it you agree to them.</p>
+<h2>About us</h2>
+<p>{name}, {address}. Contact: {email}.</p>
+<h2>Using this website</h2>
+<p>You can browse this website, contact us and use it for ordinary personal and business purposes. Don't use it in a way that harms the website or other people, or breaks the law.</p>
+<h2>Information on this website</h2>
+<p>We do our best to keep the information here correct and up to date, but there may be mistakes or changes. Prices and availability shown here may change until we confirm them. Before an important decision, please ask us.</p>
+<h2>Bookings</h2>
+<p>If you book a time on this website, we send you a confirmation. If you can't come, please cancel or change it as early as you can. We may also need to change a booking, and then we'll let you know.</p>
+<h2>Content and copyright</h2>
+<p>The texts, pictures and design here belong to us or to their owners. Please don't copy or publish them without permission.</p>
+<h2>Links to other websites</h2>
+<p>This website may link to other websites. We're not responsible for what's on them.</p>
+<h2>Liability</h2>
+<p>As far as the law allows, we're not responsible for indirect losses from using this website. Nothing here limits liability that can't be limited by law.</p>
+<h2>Law</h2>
+<p>These terms are governed by the laws of [country]. Disputes go to the courts of [city / country], unless the law where you live says otherwise.</p>
+<h2>Changes</h2>
+<p>We may update these terms. The version on this page is the one that applies.</p>
 HTML;
     }
 }
