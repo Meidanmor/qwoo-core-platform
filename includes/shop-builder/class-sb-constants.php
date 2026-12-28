@@ -973,6 +973,22 @@ abstract class Shop_Builder_Constants {
                 'help' => 'The Account Menu opens one part at a time (Dashboard, My Orders, Account Details).' ],
     ];
 
+    /** The Customer blocks: one detail of the signed-in shopper each, with the owner's words around it. */
+    const CUSTOMER_FIELDS = [
+        'before'     => [ 'type' => 'text', 'label' => 'Text Before', 'tab' => 'content', 'default' => '', 'placeholder' => 'e.g. Hello,' ],
+        'after'      => [ 'type' => 'text', 'label' => 'Text After', 'tab' => 'content', 'default' => '', 'placeholder' => 'e.g. !' ],
+        'guest_text' => [ 'type' => 'text', 'label' => 'Text For Visitors', 'tab' => 'content', 'group' => 'When there is nothing to show', 'default' => '', 'placeholder' => 'e.g. Welcome',
+                'help' => 'For people who aren\'t signed in. Empty: they don\'t see this block.' ],
+        'empty_text' => [ 'type' => 'text', 'label' => 'Text When It Is Missing', 'tab' => 'content', 'group' => 'When there is nothing to show', 'default' => '', 'placeholder' => 'e.g. Hello',
+                'help' => 'For customers who haven\'t given this detail. Empty: they don\'t see this block.' ],
+        'link_url'   => [ 'type' => 'url', 'label' => 'Link (optional)', 'tab' => 'content', 'default' => '', 'placeholder' => '/my-account' ],
+        'tag'        => [ 'type' => 'select', 'label' => 'HTML Tag', 'tab' => 'content', 'default' => 'div',
+                'options' => [ 'div' => 'Plain text', 'p' => 'Paragraph', 'h1' => 'H1', 'h2' => 'H2', 'h3' => 'H3', 'h4' => 'H4' ] ],
+        'alignment'  => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'style', 'responsive' => true, 'options' => self::ALIGN_OPTIONS, 'default' => 'default' ],
+        'ts:text'    => [ 'type' => 'text_style', 'label' => 'Text' ],
+        'ts:value'   => [ 'type' => 'text_style', 'label' => 'The Detail Itself', 'parts' => [ 'font', 'size', 'weight', 'color' ], 'gradient' => false ],
+    ];
+
     /**
      * Whitelisted content-block types. `fields` describes the block's `data`
      * object (content + style tabs); BLOCK_COMMON_FIELDS describe its `style`
@@ -2655,6 +2671,33 @@ abstract class Shop_Builder_Constants {
                     ],
             ],
 
+            /* ---- Customer: one detail of the signed-in shopper per block, on any page, header, footer, popup or drawer
+               (owner, 2026-12-27). The browser fills it in after the session check: never in the server's page. ---- */
+            'customer_first_name' => [ 'label' => 'Customer First Name', 'category' => 'customer', 'kinds' => [ 'store' ], 'icon' => 'person', 'fields' => self::CUSTOMER_FIELDS ],
+            'customer_last_name' => [ 'label' => 'Customer Last Name', 'category' => 'customer', 'kinds' => [ 'store' ], 'icon' => 'person', 'fields' => self::CUSTOMER_FIELDS ],
+            'customer_full_name' => [ 'label' => 'Customer Full Name', 'category' => 'customer', 'kinds' => [ 'store' ], 'icon' => 'person', 'fields' => self::CUSTOMER_FIELDS ],
+            'customer_initials' => [ 'label' => 'Customer Initials', 'category' => 'customer', 'kinds' => [ 'store' ], 'icon' => 'person',
+                    'fields' => [
+                            'show_guest' => [ 'type' => 'toggle', 'label' => 'Show a person icon to visitors', 'tab' => 'content', 'default' => false,
+                                    'help' => 'For people who aren\'t signed in. Off: they don\'t see this block.' ],
+                            'link_url'   => [ 'type' => 'url', 'label' => 'Link (optional)', 'tab' => 'content', 'default' => '', 'placeholder' => '/my-account' ],
+                            'alignment'  => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'style', 'responsive' => true, 'options' => self::ALIGN_OPTIONS, 'default' => 'default' ],
+                            'size'       => [ 'type' => 'length', 'label' => 'Circle Size', 'tab' => 'style', 'responsive' => true, 'placeholder' => '44px' ],
+                            'circle_bg'  => [ 'type' => 'color', 'label' => 'Circle Color', 'tab' => 'style' ],
+                            'radius'     => [ 'type' => 'length', 'label' => 'Corner Radius', 'tab' => 'style', 'placeholder' => '50%' ],
+                            'ts:letters' => [ 'type' => 'text_style', 'label' => 'Letters', 'parts' => [ 'font', 'size', 'weight', 'color' ], 'gradient' => false ],
+                    ],
+            ],
+            'customer_email' => [ 'label' => 'Customer Email', 'category' => 'customer', 'kinds' => [ 'store' ], 'icon' => 'email', 'fields' => self::CUSTOMER_FIELDS ],
+            'customer_phone' => [ 'label' => 'Customer Phone', 'category' => 'customer', 'kinds' => [ 'store' ], 'icon' => 'phone', 'fields' => self::CUSTOMER_FIELDS ],
+            'customer_city' => [ 'label' => 'Customer City', 'category' => 'customer', 'kinds' => [ 'store' ], 'icon' => 'location', 'fields' => self::CUSTOMER_FIELDS ],
+            'customer_orders' => [ 'label' => 'Customer Orders Count', 'category' => 'customer', 'kinds' => [ 'store' ], 'icon' => 'cart', 'fields' => self::CUSTOMER_FIELDS ],
+            'customer_credit' => [ 'label' => 'Customer Store Credit', 'category' => 'customer', 'kinds' => [ 'store' ], 'icon' => 'cart', 'fields' => self::CUSTOMER_FIELDS ],
+            'customer_since' => [ 'label' => 'Customer Since', 'category' => 'customer', 'kinds' => [ 'store' ], 'icon' => 'person', 'fields' => [
+                            'date_format' => [ 'type' => 'select', 'label' => 'Date', 'tab' => 'content', 'default' => 'month',
+                                    'options' => [ 'month' => 'Month and year', 'year' => 'Year only', 'full' => 'The full date' ] ],
+                    ] + self::CUSTOMER_FIELDS ],
+
             /* ---- Signing in: the forms go on any page; the account blocks belong to My account. ---- */
             'login_form' => [
                     'label' => 'Sign In Form', 'category' => 'interactive', 'icon' => 'person',
@@ -2948,6 +2991,8 @@ abstract class Shop_Builder_Constants {
                                             'spot'  => [ 'type' => 'model_spot', 'label' => 'Place On The Model' ],
                                             'title' => [ 'type' => 'text', 'label' => 'Title', 'placeholder' => 'e.g. A handle that stays cool' ],
                                             'body'  => [ 'type' => 'textarea', 'label' => 'Text' ],
+                                            'view'  => [ 'type' => 'model_view', 'label' => 'Close-Up (optional)',
+                                                    'help' => 'How close and from where this part shows when its dot is tapped. Turn and zoom the model in the preview, then save. Empty: the model only turns to the dot.' ],
                                     ] ],
                             'angles'      => [ 'type' => 'repeater', 'label' => 'Angles', 'tab' => 'content', 'max_items' => 8, 'show_if' => [ 'mode' => [ 'story', 'travel' ] ],
                                     'title_field' => 'title', 'item_label' => 'Angle', 'add_label' => '+ Add Angle',
@@ -2970,6 +3015,7 @@ abstract class Shop_Builder_Constants {
                                             'side'    => [ 'type' => 'select', 'label' => 'Stands At (travelling)', 'default' => 'center',
                                                     'options' => [ 'center' => 'The middle', 'start' => 'The start side', 'end' => 'The end side' ], 'help' => 'Phones: always the middle, a little higher, with the text under it.' ],
                                             'size'    => [ 'type' => 'number', 'label' => 'Size (%, travelling)', 'min' => 40, 'max' => 250, 'default' => 100 ],
+                                            'size_phone' => [ 'type' => 'number', 'label' => 'Size On Phones (%, travelling)', 'min' => 50, 'max' => 200, 'default' => 100, 'help' => 'On top of the size: 120 is a fifth bigger on phones only.' ],
                                             'raise'   => [ 'type' => 'number', 'label' => 'Higher Or Lower (%, travelling)', 'min' => -50, 'max' => 50, 'default' => 0, 'help' => 'Positive: higher.' ],
                                     ] ],
                             'pace'        => [ 'type' => 'select', 'label' => 'Scroll For Each Angle', 'tab' => 'content', 'default' => 'normal', 'show_if' => [ 'mode' => 'story' ],

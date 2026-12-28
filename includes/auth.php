@@ -89,6 +89,13 @@ add_action('rest_api_init', function () {
         'permission_callback' => 'qwoo_require_login'
     ]);
 
+    // The Customer blocks' other details (phone, city, orders, customer since), asked for only by a page that shows one.
+    register_rest_route('qwoo/v1', '/me/details', [
+        'methods'             => 'GET',
+        'callback'            => 'qwoo_get_me_details',
+        'permission_callback' => 'qwoo_require_login'
+    ]);
+
     // Me — GET and POST
     register_rest_route('qwoo/v1', '/me', [
         [
@@ -256,6 +263,31 @@ function qwoo_get_me(): WP_REST_Response
         ['success' => true, 'user' => qwoo_get_user_data($user_id)],
         200
     );
+}
+
+// ─── Me — details for the Store builder's Customer blocks ─────────────────────
+
+/** The signed-in shopper's own details only; never kept by a browser or a proxy. */
+function qwoo_get_me_details(): WP_REST_Response
+{
+    $customer = new WC_Customer(get_current_user_id());
+    $created  = $customer->get_date_created();
+    $orders   = wc_get_orders([
+        'customer_id' => $customer->get_id(),
+        'status'      => wc_get_is_paid_statuses(),
+        'type'        => 'shop_order',
+        'limit'       => 1,
+        'paginate'    => true,
+        'return'      => 'ids',
+    ]);
+    $res = new WP_REST_Response([
+        'phone'  => $customer->get_billing_phone() ?: $customer->get_shipping_phone(),
+        'city'   => $customer->get_billing_city() ?: $customer->get_shipping_city(),
+        'orders' => (int) $orders->total,
+        'since'  => $created ? $created->date('Y-m-d') : '',
+    ], 200);
+    $res->header('Cache-Control', 'no-store');
+    return $res;
 }
 
 // ─── Me — POST ────────────────────────────────────────────────────────────────
