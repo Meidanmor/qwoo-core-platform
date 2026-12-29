@@ -313,14 +313,22 @@ class Qwoo_Bk_Store_Port implements Openly_Bk_Port {
         return (array) ( Qwoo_Store_Emails::saved( $id )['to'] ?? [] );
     }
 
+    /** How the last mail() went: '' = sent, failed, off (the owner turned this email off). Openly_Bk::send() reads it for the booking's history. */
+    private $mail_result = '';
+
+    public function mail_result(): string {
+        return $this->mail_result;
+    }
+
     public function mail( string $id, string $to, string $subject, array $args, array $files ): void {
+        $this->mail_result = Qwoo_Store_Emails::is_on( $id ) ? 'failed' : 'off';
         $attach = [];
         foreach ( $files as $text ) {
             $file = trailingslashit( get_temp_dir() ) . 'booking-' . wp_generate_password( 12, false ) . '.ics';
             if ( @file_put_contents( $file, (string) $text ) !== false ) $attach[] = $file; // phpcs:ignore
         }
         try {
-            Qwoo_Store_Emails::send_own( $id, $to, $subject, $args, null, false, $attach );
+            if ( Qwoo_Store_Emails::send_own( $id, $to, $subject, $args, null, false, $attach ) === true ) $this->mail_result = '';
         } finally {
             foreach ( $attach as $file ) {
                 if ( file_exists( $file ) ) @unlink( $file ); // phpcs:ignore
