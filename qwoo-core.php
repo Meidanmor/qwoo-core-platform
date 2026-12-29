@@ -124,6 +124,8 @@ if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-grow.php';
 if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-cardcom.php';
 if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-payplus.php';
 if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-paypal.php';
+// Every payment page is followed until its answer is known (lost notices, two pages, cancelled orders, lost refunds).
+if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-pay-watch.php';
 if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-couriers.php';
 if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-courier-hfd.php';
 if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-courier-lionwheel.php';

@@ -66,6 +66,7 @@ class Qwoo_Platform_Dashboard extends Qwoo_Platform_Dashboard_Base {
         'order_status'    => 'action_order_status',
         'order_note'      => 'action_order_note',
         'order_refund'    => 'action_order_refund',
+        'order_pay_check' => 'action_order_pay_check',
         'order_email'     => 'action_order_email',
         'order_auto_cancel' => 'action_order_auto_cancel',
         'order_ship'          => 'action_order_ship',
@@ -1211,6 +1212,16 @@ class Qwoo_Platform_Dashboard extends Qwoo_Platform_Dashboard_Base {
         return self::order_full( wc_get_order( $order->get_id() ) );
     }
 
+    /** { id }: asks the payment company now whether the order was paid (Qwoo_Pay_Watch). The order + pay_answer: paid | open | down. */
+    protected static function action_order_pay_check( array $params ) {
+        $order = self::find_order( $params['id'] ?? 0 );
+        if ( is_wp_error( $order ) ) {
+            return $order;
+        }
+        $res = Qwoo_Pay_Watch::check( $order );
+        return self::order_full( wc_get_order( $order->get_id() ) ) + [ 'pay_answer' => $res === true ? 'paid' : ( is_wp_error( $res ) ? 'down' : 'open' ) ];
+    }
+
     /**
      * { id, amount, reason, gateway, restock }. With gateway, the payment
      * provider refunds the customer (when it supports refunds); otherwise
@@ -1772,6 +1783,8 @@ class Qwoo_Platform_Dashboard extends Qwoo_Platform_Dashboard_Base {
             'currency' => $o->get_currency(),
             'customer' => trim( $o->get_billing_first_name() . ' ' . $o->get_billing_last_name() ),
             'items'    => $o->get_item_count(),
+            // Paid in the payment company's test mode: no real money.
+            'test_pay' => Qwoo_Pay_Watch::test_payment( $o ),
             // Courier shipment or a typed tracking number (Qwoo_Couriers).
             'shipment' => Qwoo_Couriers::summary( $o ),
         ];
@@ -1818,7 +1831,7 @@ class Qwoo_Platform_Dashboard extends Qwoo_Platform_Dashboard_Base {
             return trim( html_entity_decode( wp_strip_all_tags( $text ), ENT_QUOTES ) );
         };
         $paid = $o->get_date_paid();
-        return self::order_summary( $o ) + [
+        return self::order_summary( $o ) + Qwoo_Pay_Watch::view( $o ) + [
             'moves'        => array_map( static fn( $s ) => [ 'status' => $s, 'label' => wc_get_order_status_name( $s ) ], self::ORDER_MOVES[ $o->get_status() ] ?? [] ),
             'subtotal'     => (float) $o->get_subtotal(),
             'shipping'     => (float) $o->get_shipping_total() + (float) $o->get_shipping_tax(),

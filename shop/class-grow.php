@@ -283,6 +283,7 @@ class Qwoo_Grow {
         $order->update_meta_data( '_qwoo_grow_process_token', $page['ref']['process_token'] );
         $order->update_meta_data( '_qwoo_grow_page_code', $page['ref']['page_code'] );
         $order->update_meta_data( '_qwoo_grow_test', $s['test'] ? 'yes' : 'no' );
+        Qwoo_Pay_Watch::opened( $order, 'grow' );
         $order->add_order_note( $s['test'] ? 'Grow test payment page opened (sandbox: no real money).' : 'Grow payment page opened. Waiting for the payment.' );
         $order->save();
         return $page['url'];
@@ -352,12 +353,12 @@ class Qwoo_Grow {
         $id    = absint( $r->get_param( 'o' ) );
         $sig   = (string) $r->get_param( 'k' );
         $order = $id ? wc_get_order( $id ) : null;
-        if ( ! $order || ! hash_equals( self::sign( $id ), $sig ) || strpos( (string) $order->get_payment_method(), 'grow_' ) !== 0 ) {
+        if ( ! $order || ! hash_equals( self::sign( $id ), $sig ) || ! Qwoo_Pay_Watch::has( $order, 'grow' ) ) {
             return new WP_REST_Response( [ 'ok' => false ], 404 );
         }
         $result = self::confirm( $order );
         // Grow tries again later when it doesn't get a 200: only ask for that when Grow couldn't be reached.
-        if ( is_wp_error( $result ) && $result->get_error_code() === 'qwoo_grow_retry' ) {
+        if ( is_wp_error( $result ) ) {
             return new WP_REST_Response( [ 'ok' => false ], 503 );
         }
         return new WP_REST_Response( [ 'ok' => true ], 200 );
@@ -367,91 +368,100 @@ class Qwoo_Grow {
         $id    = absint( $r->get_param( 'order' ) );
         $key   = (string) $r->get_param( 'key' );
         $order = $id ? wc_get_order( $id ) : null;
-        if ( ! $order || $key === '' || ! hash_equals( $order->get_order_key(), $key ) || strpos( (string) $order->get_payment_method(), 'grow_' ) !== 0 ) {
+        if ( ! $order || $key === '' || ! hash_equals( $order->get_order_key(), $key ) || ! Qwoo_Pay_Watch::has( $order, 'grow' ) ) {
             return new WP_Error( 'qwoo_grow_no_order', 'Order not found.', [ 'status' => 404 ] );
         }
         // At most one question to Grow per order every 5 seconds.
         $limit = 'qwoo_grow_chk_' . $id;
-        if ( ! $order->is_paid() && ! get_transient( $limit ) ) {
+        if ( ! Qwoo_Pay_Watch::settled( $order ) && ! get_transient( $limit ) ) {
             set_transient( $limit, 1, 5 );
-            self::confirm( $order );
+            Qwoo_Pay_Watch::check( $order, false );
             $order = wc_get_order( $id );
         }
         return [ 'paid' => $order->is_paid(), 'status' => $order->get_status() ];
     }
 
-    /**
-     * Asks Grow whether the order's payment process was paid, in full
-     * (Openly_Pay_Grow::check), and if so completes the order and approves
-     * the transaction (once). Returns true when paid, false when not (yet), or a WP_Error.
-     */
+    /** Asks about the order's pages and completes it when one was paid (Qwoo_Pay_Watch::check): true, false (not yet) or a WP_Error. */
     public static function confirm( WC_Order $order ) {
-        $process = (string) $order->get_meta( '_qwoo_grow_process_id' );
-        $token   = (string) $order->get_meta( '_qwoo_grow_process_token' );
-        $page    = (string) $order->get_meta( '_qwoo_grow_page_code' );
-        $test    = $order->get_meta( '_qwoo_grow_test' ) === 'yes';
-        if ( $process === '' || $token === '' || $page === '' ) {
+        return Qwoo_Pay_Watch::check( $order );
+    }
+
+    /** Grow's names for a page (null: the one the order's meta names), null when there is none. */
+    private static function page_ref( WC_Order $order, ?array $page ): ?array {
+        $ref = [ 'process_id' => Qwoo_Pay_Watch::of( $order, $page, '_qwoo_grow_process_id' ), 'process_token' => Qwoo_Pay_Watch::of( $order, $page, '_qwoo_grow_process_token' ), 'page_code' => Qwoo_Pay_Watch::of( $order, $page, '_qwoo_grow_page_code' ) ];
+        return in_array( '', $ref, true ) ? null : $ref + [ 'test' => Qwoo_Pay_Watch::of( $order, $page, '_qwoo_grow_test' ) === 'yes' ];
+    }
+
+    /** Asks Grow about that page: { status, sum, meta (what to keep on the order), raw }, or a WP_Error when it couldn't be asked. */
+    public static function ask( WC_Order $order, ?array $page = null ) {
+        $open = [ 'status' => 'open', 'sum' => 0.0, 'meta' => [], 'raw' => [] ];
+        $ref  = self::page_ref( $order, $page );
+        if ( ! $ref ) {
+            return $open;
+        }
+        $check = Openly_Pay_Grow::check( self::creds(), $ref, (float) $order->get_total() );
+        if ( is_wp_error( $check ) ) {
+            return $check;
+        }
+        if ( $check['status'] === 'open' ) {
+            return $open;
+        }
+        $meta = [];
+        foreach ( [ 'transactionId' => '_qwoo_grow_tx_id', 'transactionToken' => '_qwoo_grow_tx_token', 'asmachta' => '_qwoo_grow_asmachta', 'cardSuffix' => '_qwoo_grow_card_suffix', 'cardBrand' => '_qwoo_grow_card_brand', 'allPaymentsNum' => '_qwoo_grow_payments' ] as $field => $key ) {
+            $meta[ $key ] = sanitize_text_field( (string) ( $check['raw'][ $field ] ?? '' ) );
+        }
+        return [ 'status' => $check['status'], 'sum' => $check['sum'], 'meta' => $meta, 'raw' => $check['raw'] ];
+    }
+
+    /**
+     * Completes the order when its page was paid in full, and approves the transaction (once each;
+     * Qwoo_Pay_Watch::check holds the lock). True, false (not yet) or a WP_Error.
+     */
+    public static function settle( WC_Order $order, ?array $page = null ) {
+        $got = self::ask( $order, $page );
+        if ( is_wp_error( $got ) ) {
+            return $got;
+        }
+        if ( $got['status'] === 'open' ) {
             return false;
         }
-        if ( $order->is_paid() && $order->get_meta( '_qwoo_grow_approved' ) === 'yes' ) {
-            return true;
+        $paid    = $got['raw'];
+        $settled = Qwoo_Pay_Watch::settled( $order );
+        if ( ! $settled ) {
+            Qwoo_Pay_Watch::use_page( $order, $page );
+            foreach ( $got['meta'] as $k => $v ) {
+                $order->update_meta_data( $k, $v );
+            }
         }
-        $ref = [ 'process_id' => $process, 'process_token' => $token, 'page_code' => $page, 'test' => $test ];
-
-        // One at a time per order (Grow's call and the storefront's check can meet).
-        $lock = 'qwoo_grow_lock_' . $order->get_id();
-        if ( ! add_option( $lock, time(), '', 'no' ) ) {
-            if ( time() - (int) get_option( $lock ) < 60 ) {
-                return $order->is_paid();
-            }
-            update_option( $lock, time(), false );
-        }
-        try {
-            $check = Openly_Pay_Grow::check( self::creds(), $ref, (float) $order->get_total() );
-            if ( is_wp_error( $check ) ) {
-                return $check;
-            }
-            if ( $check['status'] === 'open' ) {
-                return false;
-            }
-            $paid = $check['raw'];
-            if ( $check['status'] === 'mismatch' ) {
-                if ( $order->get_meta( '_qwoo_grow_sum_warned' ) !== 'yes' ) {
-                    $order->update_meta_data( '_qwoo_grow_sum_warned', 'yes' );
-                    $order->add_order_note( sprintf( 'Grow reports a payment of %s, but the order total is %s. The order was not marked as paid: check it in Grow.', wc_format_decimal( $check['sum'], 2 ), wc_format_decimal( $order->get_total(), 2 ) ) );
-                    $order->update_status( 'on-hold' );
-                    $order->save();
-                }
-                return false;
-            }
-
-            if ( ! $order->is_paid() ) {
-                foreach ( [ 'transactionId' => '_qwoo_grow_tx_id', 'transactionToken' => '_qwoo_grow_tx_token', 'asmachta' => '_qwoo_grow_asmachta', 'cardSuffix' => '_qwoo_grow_card_suffix', 'cardBrand' => '_qwoo_grow_card_brand', 'allPaymentsNum' => '_qwoo_grow_payments' ] as $field => $meta ) {
-                    $order->update_meta_data( $meta, sanitize_text_field( (string) ( $paid[ $field ] ?? '' ) ) );
-                }
-                $parts = array_filter( [
-                    trim( ( $paid['cardBrand'] ?? '' ) . ( ! empty( $paid['cardSuffix'] ) ? ' ••' . $paid['cardSuffix'] : '' ) ),
-                    ! empty( $paid['asmachta'] ) ? 'approval ' . $paid['asmachta'] : '',
-                    (int) ( $paid['allPaymentsNum'] ?? 1 ) > 1 ? (int) $paid['allPaymentsNum'] . ' payments' : '',
-                ] );
-                $order->add_order_note( ( $test ? 'Paid with Grow (test, no real money)' : 'Paid with Grow' ) . ( $parts ? ': ' . implode( ', ', $parts ) : '' ) . '.' );
-                $order->payment_complete( sanitize_text_field( (string) ( $paid['transactionId'] ?? '' ) ) );
-            }
-
-            if ( $order->get_meta( '_qwoo_grow_approved' ) !== 'yes' ) {
-                $approved = Openly_Pay_Grow::approve( self::creds(), $ref, $paid );
-                if ( is_wp_error( $approved ) ) {
-                    // The payment stands either way (Grow's docs); it's retried on Grow's next call or check.
-                    error_log( 'qwoo: Grow approveTransaction for order ' . $order->get_id() . ': ' . $approved->get_error_message() );
-                } else {
-                    $order->update_meta_data( '_qwoo_grow_approved', 'yes' );
-                }
+        if ( $got['status'] === 'mismatch' ) {
+            if ( ! $settled && $order->get_meta( '_qwoo_grow_sum_warned' ) !== 'yes' ) {
+                $order->update_meta_data( '_qwoo_grow_sum_warned', 'yes' );
+                $order->add_order_note( sprintf( 'Grow reports a payment of %s, but the order total is %s. The order was not marked as paid: check it in Grow.', wc_format_decimal( $got['sum'], 2 ), wc_format_decimal( $order->get_total(), 2 ) ) );
+                $order->update_status( 'on-hold' );
                 $order->save();
             }
-            return true;
-        } finally {
-            delete_option( $lock );
+            return false;
         }
+        if ( ! $settled ) {
+            $parts = array_filter( [
+                trim( ( $paid['cardBrand'] ?? '' ) . ( ! empty( $paid['cardSuffix'] ) ? ' ••' . $paid['cardSuffix'] : '' ) ),
+                ! empty( $paid['asmachta'] ) ? 'approval ' . $paid['asmachta'] : '',
+                (int) ( $paid['allPaymentsNum'] ?? 1 ) > 1 ? (int) $paid['allPaymentsNum'] . ' payments' : '',
+            ] );
+            $order->add_order_note( ( $order->get_meta( '_qwoo_grow_test' ) === 'yes' ? 'Paid with Grow (test, no real money)' : 'Paid with Grow' ) . ( $parts ? ': ' . implode( ', ', $parts ) : '' ) . '.' );
+            $order->payment_complete( sanitize_text_field( (string) ( $paid['transactionId'] ?? '' ) ) );
+        }
+        if ( $order->get_meta( '_qwoo_grow_approved' ) !== 'yes' ) {
+            $approved = Openly_Pay_Grow::approve( self::creds(), self::page_ref( $order, $page ), $paid );
+            if ( is_wp_error( $approved ) ) {
+                // The payment stands either way (Grow's docs); the clock tries it again.
+                error_log( 'qwoo: Grow approveTransaction for order ' . $order->get_id() . ': ' . $approved->get_error_message() );
+            } else {
+                $order->update_meta_data( '_qwoo_grow_approved', 'yes' );
+            }
+            $order->save();
+        }
+        return true;
     }
 
     /** Refunds through Grow (the dashboard's "Refund the payment"). True, or a WP_Error with Grow's message. */
@@ -462,7 +472,7 @@ class Qwoo_Grow {
             return new WP_Error( 'qwoo_grow_refund', 'This order has no Grow payment to refund.' );
         }
         $ref  = [ 'page_code' => (string) $order->get_meta( '_qwoo_grow_page_code' ), 'test' => $order->get_meta( '_qwoo_grow_test' ) === 'yes' ];
-        $data = Openly_Pay_Grow::refund( self::creds(), $ref, [ 'id' => $tx, 'token' => $token ], (float) $amount, (float) $order->get_total() );
+        $data = Qwoo_Pay_Watch::refund( $order, $amount, 'Grow', static fn() => Openly_Pay_Grow::refund( self::creds(), $ref, [ 'id' => $tx, 'token' => $token ], (float) $amount, (float) $order->get_total() ) );
         if ( is_wp_error( $data ) ) {
             return $data;
         }

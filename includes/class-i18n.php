@@ -249,6 +249,7 @@ class Qwoo_I18n {
         'Enter your first and last name to pay with {method}.'                                      => 'כדי לשלם ב{method} יש למלא שם פרטי ושם משפחה.',
         'Enter an Israeli mobile number (05…) to pay with {method}.'                                 => 'כדי לשלם ב{method} יש למלא מספר נייד ישראלי (05…).',
         'This order has nothing to pay.'                                                            => 'אין בהזמנה הזו סכום לתשלום.',
+        'We\'re checking whether your saved card was already charged. Try again in an hour.' => 'אנחנו בודקים אם הכרטיס השמור כבר חויב. אפשר לנסות שוב בעוד שעה.',
         'Bit payments are up to {max}. Choose another payment method.'                              => 'תשלום בביט אפשרי עד {max}. אפשר לבחור אמצעי תשלום אחר.',
         'The payment page couldn\'t be opened. Check your details and try again, or choose another payment method.' => 'לא הצלחנו לפתוח את דף התשלום. כדאי לבדוק את הפרטים ולנסות שוב, או לבחור אמצעי תשלום אחר.',
         'Submit'                                                                                    => 'שליחה',

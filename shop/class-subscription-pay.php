@@ -24,6 +24,9 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  */
 class Qwoo_Sub_Pay {
 
+    /** Order meta: a saved-card charge without an answer, { key, pi }. */
+    const UNSURE = '_qwoo_sub_unsure';
+
     public static function init() {
         // Stripe: keep the card of an order that starts a subscription (also for shoppers who aren't signed in yet).
         add_filter( 'wc_stripe_force_save_payment_method', [ __CLASS__, 'stripe_force_save' ], 10, 2 );
@@ -131,13 +134,97 @@ class Qwoo_Sub_Pay {
         if ( ! is_array( $json ) ) return new WP_Error( 'stripe_bad', 'Stripe didn\'t answer as expected.' );
         if ( $code >= 400 || isset( $json['error'] ) ) {
             $e = (array) ( $json['error'] ?? [] );
-            return new WP_Error( 'stripe_' . sanitize_key( (string) ( $e['code'] ?? $code ) ), (string) ( $e['message'] ?? 'Stripe refused the payment.' ), [ 'answer' => $json, 'decline' => (string) ( $e['decline_code'] ?? '' ), 'intent' => (array) ( $e['payment_intent'] ?? [] ) ] );
+            // Our key was already used for a charge with other details (the card changed since): that charge decides.
+            if ( ( $e['type'] ?? '' ) === 'idempotency_error' ) return new WP_Error( 'stripe_unreachable', (string) ( $e['message'] ?? '' ) );
+            return new WP_Error( 'stripe_' . sanitize_key( (string) ( $e['code'] ?? $code ) ), (string) ( $e['message'] ?? 'Stripe refused the payment.' ), [ 'http' => $code, 'answer' => $json, 'decline' => (string) ( $e['decline_code'] ?? '' ), 'intent' => (array) ( $e['payment_intent'] ?? [] ) ] );
         }
         return $json;
     }
 
+    /**
+     * A charge without an answer: it may have gone through. The order remembers it, and the next try asks about
+     * (or repeats, with the same key) that same charge, so the card is never charged twice.
+     */
+    private static function unsure( WC_Order $order, string $key, string $name, string $pi = '', string $customer = '' ): WP_Error {
+        $was = self::was_unsure( $order );
+        if ( $was && time() - (int) $was['at'] > 3 * DAY_IN_SECONDS ) {
+            // It can't stay open for good: the owner is told, and the renewal goes on.
+            self::clear( $order );
+            $order->add_order_note( sprintf( '%1$s never told whether the saved card was charged for this order. Look for it in %1$s before taking another payment.', $name ) );
+            return new WP_Error( 'unsure_over', $name . ' never told whether the card was charged. Look for it there.' );
+        }
+        $order->update_meta_data( self::UNSURE, [ 'key' => $key, 'pi' => $pi !== '' ? $pi : (string) ( $was['pi'] ?? '' ), 'at' => (int) ( $was['at'] ?? time() ), 'customer' => $customer !== '' ? $customer : (string) ( $was['customer'] ?? '' ), 'name' => $name ] );
+        $order->save_meta_data();
+        return new WP_Error( 'unsure', $name . ' didn\'t answer. The payment is looked up again within the hour, and the card isn\'t charged twice.' );
+    }
+
+    /** What the order remembers of a charge without an answer: { key, pi, at, customer, name }. */
+    private static function was_unsure( WC_Order $order ): ?array {
+        $u = $order->get_meta( self::UNSURE );
+        return is_array( $u ) && ! empty( $u['key'] ) ? $u + [ 'pi' => '', 'at' => time(), 'customer' => '', 'name' => '' ] : null;
+    }
+
+    private static function clear( WC_Order $order ): void {
+        $order->delete_meta_data( self::UNSURE );
+        $order->save_meta_data();
+    }
+
+    /**
+     * Only looks up a charge without an answer, and settles it: '' nothing to look up, 'paid' (the order is completed,
+     * or the money is written on an order that was paid another way), 'none' (it never happened), 'unsure'.
+     */
+    public static function look( WC_Order $order ): string {
+        $u = self::was_unsure( $order );
+        if ( ! $u ) return '';
+        // It may still be on its way.
+        if ( time() - (int) $u['at'] < 120 ) return 'unsure';
+        if ( $u['name'] === 'Stripe' ) {
+            $pi = self::stripe_find( $u );
+            if ( is_wp_error( $pi ) || $pi && ( $pi['status'] ?? '' ) === 'processing' ) return 'unsure';
+            self::clear( $order );
+            if ( ! $pi || ( $pi['status'] ?? '' ) !== 'succeeded' ) return 'none';
+            if ( Qwoo_Pay_Watch::settled( $order ) ) {
+                Qwoo_Pay_Watch::add_extra( $order, 'Stripe', (float) $order->get_total(), (string) $pi['id'] );
+                $order->save();
+            } else self::stripe_done_order( $order, $pi, (string) $u['customer'], (string) ( is_string( $pi['payment_method'] ?? null ) ? $pi['payment_method'] : '' ) );
+            return 'paid';
+        }
+        $s  = Qwoo_Cardcom::settings();
+        $tx = self::cardcom_find( $s, (string) $u['key'] );
+        if ( is_wp_error( $tx ) ) return 'unsure';
+        self::clear( $order );
+        if ( ! $tx ) return 'none';
+        if ( Qwoo_Pay_Watch::settled( $order ) ) {
+            Qwoo_Pay_Watch::add_extra( $order, 'Cardcom', (float) $order->get_total(), (string) (int) $tx['TranzactionId'] );
+            $order->save();
+        } else self::cardcom_done_order( $order, $tx, $s, '' );
+        return 'paid';
+    }
+
+    /**
+     * The Stripe payment behind a charge without an answer: by its id, else among the customer's payments. Null when
+     * there is none, a WP_Error when Stripe couldn't be asked.
+     */
+    private static function stripe_find( array $u ) {
+        if ( $u['pi'] !== '' ) {
+            $pi = self::stripe_api( 'GET', 'payment_intents/' . rawurlencode( (string) $u['pi'] ) );
+            return is_wp_error( $pi ) && (int) ( $pi->get_error_data()['http'] ?? 0 ) === 404 ? null : $pi;
+        }
+        $list = self::stripe_api( 'GET', 'payment_intents?limit=100&customer=' . rawurlencode( (string) $u['customer'] ) );
+        if ( is_wp_error( $list ) ) return $list;
+        foreach ( (array) ( $list['data'] ?? [] ) as $pi ) if ( ( $pi['metadata']['try'] ?? '' ) === $u['key'] ) return $pi;
+        return null;
+    }
+
     private static function stripe_charge( array $ref, WC_Order $order, int $attempt ) {
-        $pi = self::stripe_api( 'POST', 'payment_intents', [
+        $key = 'qwoo-sub-' . $order->get_id() . '-' . $attempt . '-' . substr( md5( (string) $order->get_order_key() ), 0, 8 );
+        $was = self::was_unsure( $order );
+        $cus = (string) ( $ref['customer'] ?? '' );
+        if ( $was ) $key = (string) $was['key'];
+        $pi = $was ? self::stripe_find( $was ) : null;
+        if ( $was && is_wp_error( $pi ) ) return self::unsure( $order, $key, 'Stripe' );
+        // Not there: sent (again) with the same key, so a first one that is only late isn't charged a second time.
+        if ( ! $pi ) $pi = self::stripe_api( 'POST', 'payment_intents', [
             'amount'         => self::stripe_amount( (float) $order->get_total(), $order->get_currency() ),
             'currency'       => strtolower( $order->get_currency() ),
             'customer'       => (string) ( $ref['customer'] ?? '' ),
@@ -145,13 +232,20 @@ class Qwoo_Sub_Pay {
             'off_session'    => 'true',
             'confirm'        => 'true',
             'description'    => mb_substr( html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ) . ' #' . $order->get_order_number(), 0, 200 ),
-            'metadata'       => [ 'order_id' => (string) $order->get_id(), 'subscription' => (string) $order->get_meta( Qwoo_Subscriptions::ORDER_META ) ],
-        ], 'qwoo-sub-' . $order->get_id() . '-' . $attempt . '-' . substr( md5( (string) $order->get_order_key() ), 0, 8 ) );
+            'metadata'       => [ 'order_id' => (string) $order->get_id(), 'subscription' => (string) $order->get_meta( Qwoo_Subscriptions::ORDER_META ), 'try' => $key ],
+        ], $key );
         if ( is_wp_error( $pi ) ) {
             $code = $pi->get_error_code();
+            $http = (int) ( $pi->get_error_data()['http'] ?? 0 );
+            if ( in_array( $code, [ 'stripe_unreachable', 'stripe_bad' ], true ) || $http >= 500 || $http === 409 || $http === 429 ) return self::unsure( $order, $key, 'Stripe', '', $cus );
+            $order->delete_meta_data( self::UNSURE );
+            $order->save_meta_data();
             $why  = $code === 'stripe_authentication_required' ? 'The bank asked the shopper to confirm this payment.' : $pi->get_error_message();
             return new WP_Error( $code, $why );
         }
+        if ( ( $pi['status'] ?? '' ) === 'processing' ) return self::unsure( $order, $key, 'Stripe', (string) ( $pi['id'] ?? '' ), $cus );
+        $order->delete_meta_data( self::UNSURE );
+        $order->save_meta_data();
         if ( ( $pi['status'] ?? '' ) !== 'succeeded' ) {
             return new WP_Error( 'stripe_' . sanitize_key( (string) ( $pi['status'] ?? 'unknown' ) ), 'The payment didn\'t go through (' . (string) ( $pi['status'] ?? '?' ) . ').' );
         }
@@ -226,34 +320,72 @@ class Qwoo_Sub_Pay {
         ];
     }
 
+    /** The charge Cardcom made under our id: its details, null when there is none, a WP_Error when it couldn't be asked. */
+    private static function cardcom_find( array $s, string $key ) {
+        $tx = Qwoo_Cardcom::api( 'Transactions/GetTransactionByExternalUniqTran', [ 'TerminalNumber' => (int) $s['terminal'], 'ApiName' => $s['api_name'], 'ExternalUniqTranId' => $key ] );
+        if ( is_wp_error( $tx ) ) {
+            $code = (int) ( $tx->get_error_data()['cardcom_code'] ?? 0 );
+            return $code > 0 && ! in_array( $code, Openly_Pay_Cardcom::OUR_FAULT, true ) ? null : $tx;
+        }
+        return (int) ( $tx['TranzactionId'] ?? 0 ) > 0 && empty( $tx['IsRefund'] ) ? $tx : null;
+    }
+
     private static function cardcom_charge( array $ref, WC_Order $order, int $attempt ) {
-        $s = Qwoo_Cardcom::settings();
-        if ( $s['terminal'] === '' || $s['api_name'] === '' ) return new WP_Error( 'cardcom_off', 'Cardcom isn\'t connected.' );
+        $s   = Qwoo_Cardcom::settings();
+        $was = self::was_unsure( $order );
+        $key = $was ? (string) $was['key'] : 'qwoo-sub-' . $order->get_id() . '-' . $attempt;
+        $off = $s['terminal'] === '' || $s['api_name'] === '';
+        if ( $was && ( $off || (string) ( $ref['terminal'] ?? '' ) !== (string) $s['terminal'] ) ) return self::unsure( $order, $key, 'Cardcom' );
+        if ( $off ) return new WP_Error( 'cardcom_off', 'Cardcom isn\'t connected.' );
         if ( (string) ( $ref['terminal'] ?? '' ) !== (string) $s['terminal'] ) return new WP_Error( 'cardcom_terminal', 'The card was saved on another Cardcom terminal.' );
-        $tx = Qwoo_Cardcom::api( 'Transactions/Transaction', [
-            'TerminalNumber'     => (int) $s['terminal'],
-            'ApiName'            => $s['api_name'],
-            'Amount'             => round( (float) $order->get_total(), 2 ),
-            'Token'              => (string) $ref['token'],
-            'CardExpirationMMYY' => (string) $ref['exp'],
-            'ExternalUniqTranId' => 'qwoo-sub-' . $order->get_id() . '-' . $attempt,
-            'NumOfPayments'      => 1,
-            'ISOCoinId'          => 1,
-        ] );
-        if ( is_wp_error( $tx ) ) return new WP_Error( 'cardcom_declined', $tx->get_error_message() );
-        $id = (string) (int) ( $tx['TranzactionId'] ?? 0 );
-        if ( $id === '0' ) return new WP_Error( 'cardcom_bad', 'Cardcom didn\'t confirm the payment.' );
+        $tx  = null;
+        if ( $was ) {
+            $tx = self::cardcom_find( $s, $key );
+            if ( is_wp_error( $tx ) ) return self::unsure( $order, $key, 'Cardcom' );
+        }
+        if ( ! $tx ) {
+            $tx = Qwoo_Cardcom::api( 'Transactions/Transaction', [
+                'TerminalNumber'     => (int) $s['terminal'],
+                'ApiName'            => $s['api_name'],
+                'Amount'             => round( (float) $order->get_total(), 2 ),
+                'Token'              => (string) $ref['token'],
+                'CardExpirationMMYY' => (string) $ref['exp'],
+                // Cardcom refuses the same id twice (error 608).
+                'ExternalUniqTranId' => $key,
+                'NumOfPayments'      => 1,
+                'ISOCoinId'          => 1,
+            ] );
+            if ( is_wp_error( $tx ) ) {
+                $code = $tx->get_error_code();
+                if ( in_array( $code, [ 'qwoo_cardcom_unreachable', 'qwoo_cardcom_bad_answer' ], true ) ) return self::unsure( $order, $key, 'Cardcom' );
+                $first = $code === 'qwoo_cardcom_608' ? self::cardcom_find( $s, $key ) : null;
+                if ( is_wp_error( $first ) ) return self::unsure( $order, $key, 'Cardcom' );
+                if ( ! $first ) {
+                    $order->delete_meta_data( self::UNSURE );
+                    $order->save_meta_data();
+                    return new WP_Error( 'cardcom_declined', $tx->get_error_message() );
+                }
+                $tx = $first;
+            }
+        }
+        if ( (int) ( $tx['TranzactionId'] ?? 0 ) < 1 ) return self::unsure( $order, $key, 'Cardcom' );
+        self::cardcom_done_order( $order, $tx, $s, (string) ( $ref['last4'] ?? '' ) );
+        return true;
+    }
+
+    private static function cardcom_done_order( WC_Order $order, array $tx, array $s, string $last4 ): void {
+        $id = (string) (int) $tx['TranzactionId'];
+        $order->delete_meta_data( self::UNSURE );
         $order->set_payment_method( 'cardcom_card' );
         $order->set_payment_method_title( Qwoo_Cardcom::method( 'card' )['title'] ?? 'Credit card' );
         $order->update_meta_data( '_qwoo_cardcom_tx_id', $id );
         $order->update_meta_data( '_qwoo_cardcom_approval', sanitize_text_field( (string) ( $tx['ApprovalNumber'] ?? '' ) ) );
-        $order->update_meta_data( '_qwoo_cardcom_last4', sanitize_text_field( (string) ( $tx['Last4CardDigitsString'] ?? ( $ref['last4'] ?? '' ) ) ) );
+        $order->update_meta_data( '_qwoo_cardcom_last4', sanitize_text_field( (string) ( $tx['Last4CardDigitsString'] ?? $last4 ) ) );
         $order->update_meta_data( '_qwoo_cardcom_terminal', (string) $s['terminal'] );
         // TODO: an invoice for token charges (Cardcom's Document part of Transactions/Transaction) when the owner uses Cardcom invoices.
         $order->add_order_note( 'Paid with Cardcom (saved card, subscription renewal): transaction ' . $id . '.' );
         $order->save();
         $order->payment_complete( $id );
-        return true;
     }
 
     /* ---------------- the pay page ---------------- */
@@ -268,13 +400,13 @@ class Qwoo_Sub_Pay {
         return $order;
     }
 
-    /** Methods a pay link can use: Stripe, Cardcom and Grow pages (bank transfer and cash can't be paid online). */
+    /** Methods a pay link can use: Stripe, and the pages of Cardcom, Grow, PayPlus and PayPal (bank transfer and cash can't be paid online). */
     private static function online_methods(): array {
         $gws = function_exists( 'WC' ) && WC()->payment_gateways() ? WC()->payment_gateways()->get_available_payment_gateways() : [];
         $out = [];
         foreach ( $gws as $id => $g ) {
             if ( $id === 'stripe' && self::stripe_key() !== '' && self::stripe_publishable() !== '' ) $out[] = [ 'id' => 'stripe', 'title' => wp_strip_all_tags( (string) $g->get_title() ), 'kind' => 'stripe' ];
-            elseif ( strpos( (string) $id, 'cardcom_' ) === 0 || strpos( (string) $id, 'grow_' ) === 0 ) $out[] = [ 'id' => (string) $id, 'title' => wp_strip_all_tags( (string) $g->get_title() ), 'kind' => 'page' ];
+            elseif ( strpos( (string) $id, 'cardcom_' ) === 0 || strpos( (string) $id, 'grow_' ) === 0 || in_array( $id, [ 'payplus', 'openly_paypal' ], true ) ) $out[] = [ 'id' => (string) $id, 'title' => wp_strip_all_tags( (string) $g->get_title() ), 'kind' => 'page' ];
         }
         return $out;
     }
@@ -308,6 +440,10 @@ class Qwoo_Sub_Pay {
         $order = self::linked_order( $r );
         if ( is_wp_error( $order ) ) return $order;
         if ( $order->is_paid() || ! $order->has_status( [ 'pending', 'failed', 'on-hold' ] ) ) return new WP_Error( 'paid', Qwoo_I18n::t( 'This order has nothing to pay.' ), [ 'status' => 409 ] );
+        // The saved card may have been charged a moment ago (no answer came): not a second payment before that is known.
+        $look = self::look( $order );
+        if ( $look === 'paid' ) return new WP_Error( 'paid', Qwoo_I18n::t( 'This order has nothing to pay.' ), [ 'status' => 409 ] );
+        if ( $look === 'unsure' ) return new WP_Error( 'checking', Qwoo_I18n::t( 'We\'re checking whether your saved card was already charged. Try again in an hour.' ), [ 'status' => 409 ] );
         // Three tries a minute per order: a pay page is no place to hammer a provider.
         $k = 'qwoo_pay_rl_' . $order->get_id();
         $n = (int) get_transient( $k );
@@ -342,7 +478,9 @@ class Qwoo_Sub_Pay {
         $gw = WC()->payment_gateways()->payment_gateways()[ $method ] ?? null;
         if ( $gw ) $order->set_payment_method_title( wp_strip_all_tags( (string) $gw->get_title() ) );
         $order->save();
-        $url = strpos( $method, 'cardcom_' ) === 0 ? Qwoo_Cardcom::start_payment( $order, substr( $method, 8 ) ) : Qwoo_Grow::start_payment( $order, substr( $method, 5 ) );
+        if ( $method === 'payplus' ) $url = Qwoo_PayPlus::start_payment( $order );
+        elseif ( $method === 'openly_paypal' ) $url = Qwoo_PayPal::start_payment( $order );
+        else $url = strpos( $method, 'cardcom_' ) === 0 ? Qwoo_Cardcom::start_payment( $order, substr( $method, 8 ) ) : Qwoo_Grow::start_payment( $order, substr( $method, 5 ) );
         if ( is_wp_error( $url ) ) return new WP_Error( $url->get_error_code(), $url->get_error_message(), [ 'status' => 400 ] );
         return rest_ensure_response( [ 'redirect' => (string) $url ] );
     }
