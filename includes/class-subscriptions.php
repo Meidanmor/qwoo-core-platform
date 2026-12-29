@@ -724,6 +724,8 @@ class Qwoo_Subscriptions {
         if ( ! $s || (int) $s['last_order'] !== $order->get_id() || $order->get_meta( '_qwoo_sub_counted' ) ) return;
         $order->update_meta_data( '_qwoo_sub_counted', 1 );
         $order->save();
+        // Paid another way while a charge of the saved card had no answer: that one may have gone through as well.
+        if ( Qwoo_Sub_Pay::look( $order ) === 'unsure' ) $order->add_order_note( 'This order is paid, but the saved card may have been charged for it too (no answer came). Look for it at the payment company, and refund it if it\'s there.' );
         $made = (int) $s['payments_made'] + 1;
         // The next date follows the schedule; after a long pause it starts again from today.
         $base = self::ts( $s['next_date'] ) ?: time();
@@ -909,7 +911,7 @@ class Qwoo_Subscriptions {
         return self::collect( self::get( (int) $s['id'] ), $order, $who, true );
     }
 
-    /** Charges the saved card, or sends the pay link. Returns 'paid', 'failed' or 'link'. */
+    /** Charges the saved card, or sends the pay link. Returns 'paid', 'failed', 'link' or 'unsure' (no answer yet). */
     private static function collect( array $s, WC_Order $order, string $who, bool $first ): string {
         if ( $order->is_paid() ) return 'paid';
         if ( (float) $order->get_total() <= 0 ) {
@@ -917,8 +919,15 @@ class Qwoo_Subscriptions {
             return 'paid';
         }
         if ( $s['auto'] !== '' ) {
-            $res = Qwoo_Sub_Pay::charge( $s, $order, (int) $s['retry'] );
+            $again = (bool) $order->get_meta( Qwoo_Sub_Pay::UNSURE );
+            $res   = Qwoo_Sub_Pay::charge( $s, $order, (int) $s['retry'] );
             if ( $res === true ) return 'paid';
+            if ( is_wp_error( $res ) && $res->get_error_code() === 'unsure' ) {
+                // Not a refusal: nothing to tell the shopper, and no new charge. The same one is looked up in an hour.
+                if ( ! $again ) self::event( (int) $s['id'], 'waiting', $res->get_error_message(), $order->get_id(), $who );
+                self::update( (int) $s['id'], [ 'retry_at' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) ] );
+                return 'unsure';
+            }
             $why = is_wp_error( $res ) ? $res->get_error_message() : 'The payment didn\'t go through.';
             self::event( (int) $s['id'], 'failed', $why, $order->get_id(), $who );
             $order->add_order_note( 'Subscription charge failed: ' . $why );
@@ -943,6 +952,12 @@ class Qwoo_Subscriptions {
         }
         if ( $order->is_paid() ) {
             self::renewal_paid( (int) $s['id'], $order );
+            return;
+        }
+        if ( $order->get_meta( Qwoo_Sub_Pay::UNSURE ) && $s['auto'] !== '' ) {
+            // The last charge had no answer: the same try again, not the next one.
+            self::update( (int) $s['id'], [ 'retry_at' => gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS ) ] );
+            self::collect( self::get( (int) $s['id'] ), $order, 'system', false );
             return;
         }
         if ( $n > count( $retries ) ) {
@@ -1051,6 +1066,11 @@ class Qwoo_Subscriptions {
         $s = self::get( $id );
         if ( ! $s ) return new WP_Error( 'missing', 'This subscription doesn\'t exist.' );
         if ( in_array( $s['status'], [ 'cancelled', 'ended' ], true ) ) return self::view( $s, true );
+        // A charge whose answer got lost: it may have paid this period after all.
+        $last = $s['status'] === 'due' ? wc_get_order( (int) $s['last_order'] ) : null;
+        $look = $last ? Qwoo_Sub_Pay::look( $last ) : '';
+        if ( $look === 'paid' ) $s = self::get( $id );
+        if ( $look === 'unsure' ) $last->add_order_note( 'The subscription was cancelled while it isn\'t known yet whether the saved card was charged for this order. Look for it at the payment company, and refund it if it\'s there.' );
         $open = $s['status'] === 'due' ? wc_get_order( (int) $s['last_order'] ) : null;
         if ( $open && ! $open->is_paid() && $open->has_status( [ 'pending', 'failed', 'on-hold' ] ) ) {
             $open->update_status( 'cancelled', 'The subscription was cancelled.' );
@@ -1068,7 +1088,7 @@ class Qwoo_Subscriptions {
         $after  = self::get( $id );
         if ( $refund ) {
             $text = self::money( $refund['amount'] );
-            self::event( $id, 'refund', $refund['manual'] ? sprintf( 'Unused part %s: return it to the customer by hand (%s).', $text, $refund['why'] ) : sprintf( 'Unused part refunded: %s', $text ), (int) $refund['order'], $who );
+            self::event( $id, 'refund', ! empty( $refund['unsure'] ) ? sprintf( 'Unused part %s: %s', $text, $refund['why'] ) : ( $refund['manual'] ? sprintf( 'Unused part %s: return it to the customer by hand (%s).', $text, $refund['why'] ) : sprintf( 'Unused part refunded: %s', $text ) ), (int) $refund['order'], $who );
         }
         // The cancelled email's sentence: the paid time left, the refund, or why it was cancelled.
         $note = '';
@@ -1115,6 +1135,13 @@ class Qwoo_Subscriptions {
         $why   = '';
         $reason = sprintf( 'Subscription #%d cancelled by the customer: the unused part of the period.', (int) $s['id'] );
         $r = wc_create_refund( [ 'order_id' => $order->get_id(), 'amount' => $amount, 'reason' => $reason, 'refund_payment' => $auto, 'restock_items' => false ] );
+        if ( is_wp_error( $r ) && $auto && Qwoo_Pay_Watch::was_refund_unsure( $order ) ) {
+            // It may have gone through: nothing is recorded, and nobody is told to send the money again before looking.
+            $why = $r->get_error_message();
+            $order->add_order_note( sprintf( 'Subscription #%d was cancelled by the customer and %s goes back to them. %s', (int) $s['id'], self::money( $amount ), $why ) );
+            self::tell_owner_refund( $s, $order, $amount, $why, true );
+            return [ 'amount' => $amount, 'manual' => true, 'unsure' => true, 'order' => $order->get_id(), 'why' => $why ];
+        }
         if ( is_wp_error( $r ) && $auto ) {
             $why  = $r->get_error_message();
             $auto = false;
@@ -1130,7 +1157,7 @@ class Qwoo_Subscriptions {
     }
 
     /** A refund the payment provider couldn't make: the owner gets an email (and the subscription's history says it). */
-    private static function tell_owner_refund( array $s, WC_Order $order, float $amount, string $why ): void {
+    private static function tell_owner_refund( array $s, WC_Order $order, float $amount, string $why, bool $unsure = false ): void {
         $to = self::store_email();
         if ( $to === '' ) return;
         $platform = get_option( 'qwoo_platform_connection', [] );
@@ -1140,6 +1167,13 @@ class Qwoo_Subscriptions {
             "%1\$s cancelled their yearly subscription to %2\$s. The unused part, %3\$s, goes back to them, but the payment method couldn't refund it by itself (%4\$s).\n\nPlease return %3\$s to the customer by hand (order #%5\$s). The refund is already recorded on the order.",
             "%1\$s ביטל/ה את המנוי השנתי ל%2\$s. החלק שלא נוצל, %3\$s, מוחזר ללקוח, אבל אמצעי התשלום לא יכול להחזיר אותו לבד (%4\$s).\n\nצריך להחזיר ללקוח %3\$s ידנית (הזמנה %5\$s). ההחזר כבר רשום בהזמנה."
         ), (string) $s['email'], (string) $s['name'], self::money( $amount ), $why, $order->get_order_number() );
+        if ( $unsure ) {
+            $subject = sprintf( self::l( 'Check a refund of %1$s: %2$s', 'צריך לבדוק החזר של %1$s: %2$s' ), self::money( $amount ), (string) $s['name'] );
+            $text    = sprintf( self::l(
+                "%1\$s cancelled their yearly subscription to %2\$s, and the unused part, %3\$s, goes back to them. We sent the refund, but the payment company didn't answer, so it may have gone through.\n\nPlease look at the payment of order #%4\$s on the payment company's site first. If the refund is there, record it on the order without sending money. If it isn't, refund it from the order.",
+                "%1\$s ביטל/ה את המנוי השנתי ל%2\$s, והחלק שלא נוצל, %3\$s, מוחזר ללקוח. שלחנו את ההחזר, אבל חברת התשלומים לא ענתה, ולכן ייתכן שהוא כבר בוצע.\n\nקודם צריך לבדוק את התשלום של הזמנה %4\$s באתר של חברת התשלומים. אם ההחזר מופיע שם, רושמים אותו בהזמנה בלי לשלוח כסף. אם לא, עושים החזר מתוך ההזמנה."
+            ), (string) $s['email'], (string) $s['name'], self::money( $amount ), $order->get_order_number() );
+        }
         if ( $base !== '' ) $text .= "\n\n" . $base . '/subscriptions/' . (int) $s['id'];
         wp_mail( $to, $subject, $text );
     }

@@ -187,7 +187,9 @@ class Qwoo_PayPlus {
         $code = (int) wp_remote_retrieve_response_code( $res );
         $json = json_decode( (string) wp_remote_retrieve_body( $res ), true );
         $ok   = is_array( $json ) && ( ( $json['results']['status'] ?? '' ) === 'success' || (string) ( $json['results']['code'] ?? '' ) === '0' );
-        if ( $code >= 500 ) return new WP_Error( 'qwoo_payplus_retry', 'PayPlus answered ' . $code . '.' );
+        // Busy, or our details aren't accepted: nothing is known about the payment.
+        if ( $code >= 500 || $code === 429 || ! is_array( $json ) ) return new WP_Error( 'qwoo_payplus_retry', 'PayPlus answered ' . $code . '.' );
+        if ( $code === 401 || $code === 403 ) return new WP_Error( 'qwoo_payplus_keys', 'PayPlus didn\'t accept the keys.' );
         if ( $code >= 300 || ! $ok ) {
             $msg = is_array( $json ) ? (string) ( $json['results']['description'] ?? $json['message'] ?? $json['error'] ?? '' ) : '';
             return new WP_Error( 'qwoo_payplus_api', $msg !== '' ? sanitize_text_field( $msg ) : 'PayPlus answered ' . $code . '.' );
@@ -268,6 +270,7 @@ class Qwoo_PayPlus {
         $order->update_meta_data( '_qwoo_payplus_page_request', sanitize_text_field( (string) ( $data['page_request_uid'] ?? '' ) ) );
         $order->update_meta_data( '_qwoo_payplus_test', $s['test'] ? 'yes' : 'no' );
         $order->update_meta_data( '_qwoo_payplus_key', substr( hash( 'sha256', $s['api_key'] ), 0, 16 ) );
+        Qwoo_Pay_Watch::opened( $order, 'payplus' );
         $order->add_order_note( $s['test'] ? 'PayPlus test payment page opened (staging details).' : 'PayPlus payment page opened. Waiting for the payment.' );
         $order->save();
         return $url;
@@ -327,11 +330,11 @@ class Qwoo_PayPlus {
     public static function rest_notify( WP_REST_Request $r ) {
         $id    = absint( $r->get_param( 'o' ) );
         $order = $id ? wc_get_order( $id ) : null;
-        if ( ! $order || ! hash_equals( self::sign( $id ), (string) $r->get_param( 'k' ) ) || $order->get_payment_method() !== 'payplus' ) {
+        if ( ! $order || ! hash_equals( self::sign( $id ), (string) $r->get_param( 'k' ) ) || ! Qwoo_Pay_Watch::has( $order, 'payplus' ) ) {
             return new WP_REST_Response( [ 'ok' => false ], 404 );
         }
         $result = self::confirm( $order );
-        if ( is_wp_error( $result ) && $result->get_error_code() === 'qwoo_payplus_retry' ) {
+        if ( is_wp_error( $result ) ) {
             return new WP_REST_Response( [ 'ok' => false ], 503 );
         }
         return new WP_REST_Response( [ 'ok' => true ], 200 );
@@ -341,13 +344,13 @@ class Qwoo_PayPlus {
         $id    = absint( $r->get_param( 'order' ) );
         $key   = (string) $r->get_param( 'key' );
         $order = $id ? wc_get_order( $id ) : null;
-        if ( ! $order || $key === '' || ! hash_equals( $order->get_order_key(), $key ) || $order->get_payment_method() !== 'payplus' ) {
+        if ( ! $order || $key === '' || ! hash_equals( $order->get_order_key(), $key ) || ! Qwoo_Pay_Watch::has( $order, 'payplus' ) ) {
             return new WP_Error( 'qwoo_payplus_no_order', 'Order not found.', [ 'status' => 404 ] );
         }
         $limit = 'qwoo_payplus_chk_' . $id;
-        if ( ! $order->is_paid() && ! get_transient( $limit ) ) {
+        if ( ! Qwoo_Pay_Watch::settled( $order ) && ! get_transient( $limit ) ) {
             set_transient( $limit, 1, 5 );
-            self::confirm( $order );
+            Qwoo_Pay_Watch::check( $order, false );
             $order = wc_get_order( $id );
         }
         $response = rest_ensure_response( [ 'paid' => $order->is_paid(), 'status' => $order->get_status() ] );
@@ -355,67 +358,76 @@ class Qwoo_PayPlus {
         return $response;
     }
 
-    /**
-     * Asks PayPlus whether the order's page was paid in full and, if so, completes the order (once).
-     * True when paid, false when not (yet), or a WP_Error when PayPlus couldn't be asked.
-     */
+    /** Asks about the order's pages and completes it when one was paid (Qwoo_Pay_Watch::check): true, false (not yet) or a WP_Error. */
     public static function confirm( WC_Order $order ) {
-        $page = (string) $order->get_meta( '_qwoo_payplus_page_request' );
-        if ( $page === '' ) return false;
-        if ( $order->is_paid() ) return true;
+        return Qwoo_Pay_Watch::check( $order );
+    }
+
+    /** Asks PayPlus about the page the order's meta names: { status, sum, meta (what to keep on the order), note }, or a WP_Error when it couldn't be asked. */
+    public static function ask( WC_Order $order, ?array $page = null ) {
+        $open = [ 'status' => 'open', 'sum' => 0.0, 'meta' => [], 'note' => [] ];
+        $uid  = Qwoo_Pay_Watch::of( $order, $page, '_qwoo_payplus_page_request' );
+        if ( $uid === '' ) return $open;
         $s = self::settings();
-        if ( substr( hash( 'sha256', $s['api_key'] ), 0, 16 ) !== (string) $order->get_meta( '_qwoo_payplus_key' ) || ( $s['test'] ? 'yes' : 'no' ) !== $order->get_meta( '_qwoo_payplus_test' ) ) {
-            $order->add_order_note( 'The PayPlus details changed after this payment page opened, so the payment can\'t be checked automatically. Check it in PayPlus.' );
-            return false;
+        if ( substr( hash( 'sha256', $s['api_key'] ), 0, 16 ) !== Qwoo_Pay_Watch::of( $order, $page, '_qwoo_payplus_key' ) || ( $s['test'] ? 'yes' : 'no' ) !== Qwoo_Pay_Watch::of( $order, $page, '_qwoo_payplus_test' ) ) {
+            Qwoo_Pay_Watch::note_once( $order, '_qwoo_payplus_changed', 'The PayPlus details changed after this payment page opened, so the payment can\'t be checked automatically. Check it in PayPlus.' );
+            return $open;
         }
-        $lock = 'qwoo_payplus_lock_' . $order->get_id();
-        if ( ! add_option( $lock, time(), '', 'no' ) ) {
-            if ( time() - (int) get_option( $lock ) < 60 ) return $order->is_paid();
-            update_option( $lock, time(), false );
+        $data = self::api( 'PaymentPages/ipn', [ 'payment_request_uid' => $uid ] );
+        if ( is_wp_error( $data ) ) {
+            // "Not found" until the shopper pays.
+            return in_array( $data->get_error_code(), [ 'qwoo_payplus_retry', 'qwoo_payplus_keys' ], true ) ? $data : $open;
         }
-        try {
-            $data = self::api( 'PaymentPages/ipn', [ 'payment_request_uid' => $page ] );
-            if ( is_wp_error( $data ) ) {
-                // "Not found" until the shopper pays: not an error worth a note.
-                return $data->get_error_code() === 'qwoo_payplus_retry' ? $data : false;
-            }
-            $status = (string) self::find( $data, [ 'status_code' ] );
-            $ref    = (string) self::find( $data, [ 'more_info' ] );
-            $sum    = self::find( $data, [ 'amount', 'amount_paid', 'total' ] );
-            $tx     = (string) ( self::find( $data, [ 'transaction_uid' ] ) ?? self::find( (array) ( $data['transaction'] ?? [] ), [ 'uid' ] ) ?? '' );
-            // As PayPlus's own plugin: the code is 000 and, when the answer says it, the status is approved.
-            $state = strtolower( (string) ( $data['status'] ?? self::find( (array) ( $data['transaction'] ?? [] ), [ 'status' ] ) ?? '' ) );
-            if ( $status !== '000' || ( $state !== '' && $state !== 'approved' ) ) return false;
-            if ( $ref !== '' && $ref !== (string) $order->get_id() ) {
-                error_log( 'qwoo: PayPlus result for order ' . $order->get_id() . ' names another order.' );
-                return false;
-            }
-            if ( $sum === null || abs( (float) $sum - (float) $order->get_total() ) > 0.01 ) {
-                if ( $order->get_meta( '_qwoo_payplus_sum_warned' ) !== 'yes' ) {
-                    $order->update_meta_data( '_qwoo_payplus_sum_warned', 'yes' );
-                    $order->add_order_note( sprintf( 'PayPlus reports a payment of %s, but the order total is %s. The order was not marked as paid: check it in PayPlus.', $sum === null ? '?' : wc_format_decimal( $sum, 2 ), wc_format_decimal( $order->get_total(), 2 ) ) );
-                    $order->update_status( 'on-hold' );
-                    $order->save();
-                }
-                return false;
-            }
-            $last4    = (string) self::find( $data, [ 'four_digits', 'card_last_four', 'last_four_digits' ] );
-            $approval = (string) self::find( $data, [ 'approval_number', 'approval_num' ] );
-            $method   = (string) self::find( $data, [ 'method', 'payment_method', 'charge_method_name' ] );
-            $payments = (int) self::find( $data, [ 'number_of_payments', 'payments' ] );
-            $order->update_meta_data( '_qwoo_payplus_tx_uid', sanitize_text_field( $tx ) );
-            $parts = array_filter( [
+        $status = (string) self::find( $data, [ 'status_code' ] );
+        $ref    = (string) self::find( $data, [ 'more_info' ] );
+        $sum    = self::find( $data, [ 'amount', 'amount_paid', 'total' ] );
+        $cur    = strtoupper( (string) self::find( $data, [ 'currency', 'currency_code' ] ) );
+        $tx     = (string) ( self::find( $data, [ 'transaction_uid' ] ) ?? self::find( (array) ( $data['transaction'] ?? [] ), [ 'uid' ] ) ?? '' );
+        // As PayPlus's own plugin: the code is 000 and, when the answer says it, the status is approved.
+        $state = strtolower( (string) ( $data['status'] ?? self::find( (array) ( $data['transaction'] ?? [] ), [ 'status' ] ) ?? '' ) );
+        if ( $status !== '000' || ( $state !== '' && $state !== 'approved' ) ) return $open;
+        if ( $ref !== '' && $ref !== (string) $order->get_id() ) {
+            error_log( 'qwoo: PayPlus result for order ' . $order->get_id() . ' names another order.' );
+            return $open;
+        }
+        $last4    = (string) self::find( $data, [ 'four_digits', 'card_last_four', 'last_four_digits' ] );
+        $approval = (string) self::find( $data, [ 'approval_number', 'approval_num' ] );
+        $method   = (string) self::find( $data, [ 'method', 'payment_method', 'charge_method_name' ] );
+        $payments = (int) self::find( $data, [ 'number_of_payments', 'payments' ] );
+        // The sum, and the currency when the answer names one (a code of three letters).
+        $wrong = $sum === null || abs( (float) $sum - (float) $order->get_total() ) > 0.01 || ( preg_match( '/^[A-Z]{3}$/', $cur ) && $cur !== $order->get_currency() );
+        return [
+            'status' => $wrong ? 'mismatch' : 'paid',
+            'sum'    => (float) $sum,
+            'meta'   => [ '_qwoo_payplus_tx_uid' => sanitize_text_field( $tx ) ],
+            'note'   => array_filter( [
                 $method !== '' ? sanitize_text_field( $method ) : '',
                 $last4 !== '' ? '••' . sanitize_text_field( $last4 ) : '',
                 $approval !== '' ? 'approval ' . sanitize_text_field( $approval ) : '',
                 $payments > 1 ? $payments . ' payments' : '',
-            ] );
-            $order->add_order_note( ( $order->get_meta( '_qwoo_payplus_test' ) === 'yes' ? 'Paid with PayPlus (staging)' : 'Paid with PayPlus' ) . ( $parts ? ': ' . implode( ', ', $parts ) : '' ) . '.' );
-            $order->payment_complete( $tx );
-            return true;
-        } finally {
-            delete_option( $lock );
+            ] ),
+        ];
+    }
+
+    /** Completes the order when its page was paid in full (once; Qwoo_Pay_Watch::check holds the lock). True, false or a WP_Error. */
+    public static function settle( WC_Order $order, ?array $page = null ) {
+        $got = self::ask( $order, $page );
+        if ( is_wp_error( $got ) ) return $got;
+        if ( $got['status'] === 'open' ) return false;
+        Qwoo_Pay_Watch::use_page( $order, $page );
+        foreach ( $got['meta'] as $k => $v ) $order->update_meta_data( $k, $v );
+        if ( $got['status'] === 'mismatch' ) {
+            if ( $order->get_meta( '_qwoo_payplus_sum_warned' ) !== 'yes' ) {
+                $order->update_meta_data( '_qwoo_payplus_sum_warned', 'yes' );
+                $order->add_order_note( sprintf( 'PayPlus reports a payment of %s, but the order total is %s. The order was not marked as paid: check it in PayPlus.', $got['sum'] > 0 ? wc_format_decimal( $got['sum'], 2 ) : '?', wc_format_decimal( $order->get_total(), 2 ) ) );
+                $order->update_status( 'on-hold' );
+                $order->save();
+            }
+            return false;
         }
+        $order->add_order_note( ( $order->get_meta( '_qwoo_payplus_test' ) === 'yes' ? 'Paid with PayPlus (staging)' : 'Paid with PayPlus' ) . ( $got['note'] ? ': ' . implode( ', ', $got['note'] ) : '' ) . '.' );
+        $order->payment_complete( $got['meta']['_qwoo_payplus_tx_uid'] );
+        return true;
     }
 
     /** Refunds through PayPlus. True, or a WP_Error with PayPlus's message. */
@@ -425,7 +437,10 @@ class Qwoo_PayPlus {
         if ( (float) $amount <= 0 || (float) $amount > (float) $order->get_total() + 0.001 ) return new WP_Error( 'qwoo_payplus_refund', 'The refund can be up to the order total.' );
         $body = [ 'transaction_uid' => $tx, 'amount' => round( (float) $amount, 2 ), 'more_info' => 'Refund for order ' . $order->get_order_number() ];
         if ( self::settings()['invoices'] ) $body['initial_invoice'] = true;
-        $data = self::api( 'Transactions/RefundByTransactionUID', $body );
+        $data = Qwoo_Pay_Watch::refund( $order, $amount, 'PayPlus', static function () use ( $body ) {
+            $data = self::api( 'Transactions/RefundByTransactionUID', $body );
+            return is_wp_error( $data ) && $data->get_error_code() === 'qwoo_payplus_retry' ? new WP_Error( 'qwoo_payplus_retry', $data->get_error_message(), [ 'unsure' => true ] ) : $data;
+        } );
         if ( is_wp_error( $data ) ) return $data;
         // PayPlus's "success" is the request; the refund itself must also say 000 (as PayPlus's own plugin checks).
         $code = (string) ( $data['transaction']['status_code'] ?? self::find( $data, [ 'status_code' ] ) ?? '' );

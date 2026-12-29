@@ -15,6 +15,12 @@ class Openly_Pay_Cardcom {
 
     const API = 'https://secure.cardcom.solutions/api/v11/';
 
+    /** Cardcom's numbers for currencies (its docs: 1 = ILS, 2 = USD). */
+    const COINS = [ 'ILS' => 1, 'USD' => 2 ];
+
+    /** Answers about our details, not about the payment: 603 = wrong terminal / API name. */
+    const OUR_FAULT = [ 603 ];
+
     /** Cardcom's pages and their Bit page. */
     const HOSTS = '/(^|\.)(cardcom\.solutions|cardcom\.co\.il)$/';
 
@@ -82,6 +88,10 @@ class Openly_Pay_Cardcom {
         if ( $amount <= 0 ) {
             return new WP_Error( 'openly_pay_sum', 'Nothing to pay.' );
         }
+        $coin = self::COINS[ strtoupper( (string) ( $p['currency'] ?? 'ILS' ) ) ] ?? 0;
+        if ( ! $coin ) {
+            return new WP_Error( 'openly_pay_off', 'Cardcom takes shekels and dollars here.' );
+        }
         $name  = self::clean( (string) ( $p['name'] ?? '' ), 50 );
         $email = is_email( (string) ( $p['email'] ?? '' ) ) ? (string) $p['email'] : '';
         $body  = [
@@ -90,7 +100,8 @@ class Openly_Pay_Cardcom {
             'Operation'          => 'ChargeOnly',
             'ReturnValue'        => (string) ( $p['ref'] ?? '' ),
             'Amount'             => $amount,
-            'ISOCoinName'        => (string) ( $p['currency'] ?? 'ILS' ),
+            // The name (ISOCoinName) isn't read at this level: without the number Cardcom charges shekels.
+            'ISOCoinId'          => $coin,
             'Language'           => ( $p['lang'] ?? '' ) === 'he' ? 'he' : 'en',
             'ProductName'        => self::clean( (string) ( $p['description'] ?? '' ), 100 ),
             'SuccessRedirectUrl' => (string) $p['success_url'],
@@ -171,7 +182,7 @@ class Openly_Pay_Cardcom {
         if ( is_wp_error( $data ) ) {
             $code = (int) ( $data->get_error_data()['cardcom_code'] ?? 0 );
             // Not paid (yet): the page is open, or the payer's attempt failed.
-            if ( $code > 0 ) {
+            if ( $code > 0 && ! in_array( $code, self::OUR_FAULT, true ) ) {
                 return [ 'status' => 'open', 'sum' => 0.0, 'tx' => [], 'raw' => [] ];
             }
             return new WP_Error( 'qwoo_cardcom_retry', $data->get_error_message() );
@@ -219,7 +230,8 @@ class Openly_Pay_Cardcom {
         }
         $data = self::api( 'Transactions/RefundByTransactionId', $body );
         if ( is_wp_error( $data ) ) {
-            return new WP_Error( 'qwoo_cardcom_refund', 'Cardcom: ' . $data->get_error_message() );
+            // No answer (or one that can't be read): the refund may have gone through.
+            return new WP_Error( 'qwoo_cardcom_refund', 'Cardcom: ' . $data->get_error_message(), [ 'unsure' => in_array( $data->get_error_code(), [ 'qwoo_cardcom_unreachable', 'qwoo_cardcom_bad_answer' ], true ) ] );
         }
         return [ 'tx' => ! empty( $data['NewTranzactionId'] ) ? (string) (int) $data['NewTranzactionId'] : '' ];
     }

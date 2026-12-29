@@ -234,7 +234,8 @@ class Openly_Pay_Grow {
             'refundSum'        => Openly_Pay::amount( $amount ),
         ], ! empty( $ref['test'] ) );
         if ( is_wp_error( $data ) ) {
-            return new WP_Error( 'qwoo_grow_refund', 'Grow: ' . $data->get_error_message() );
+            // No answer (or one that can't be read): the refund may have gone through.
+            return new WP_Error( 'qwoo_grow_refund', 'Grow: ' . $data->get_error_message(), [ 'unsure' => in_array( $data->get_error_code(), [ 'qwoo_grow_unreachable', 'qwoo_grow_bad_answer' ], true ) ] );
         }
         return [ 'tx' => sanitize_text_field( (string) ( $data['transactionId'] ?? '' ) ) ];
     }

@@ -289,7 +289,7 @@ class Qwoo_Cardcom {
         $page = Openly_Pay_Cardcom::start( self::creds(), [
             'method'            => $key,
             'amount'            => (float) $order->get_total(),
-            'currency'          => get_woocommerce_currency(),
+            'currency'          => $order->get_currency(),
             'ref'               => (string) $order->get_id(),
             'lang'              => strpos( (string) get_locale(), 'he' ) === 0 ? 'he' : 'en',
             'description'       => Qwoo_I18n::t( 'Order #{n}', [ 'n' => $order->get_order_number() ] ) . ' ' . html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
@@ -330,6 +330,7 @@ class Qwoo_Cardcom {
         $order->update_meta_data( '_qwoo_cardcom_lp_id', $page['ref']['lp_id'] );
         $order->update_meta_data( '_qwoo_cardcom_terminal', $s['terminal'] );
         $order->update_meta_data( '_qwoo_cardcom_test', $s['test'] ? 'yes' : 'no' );
+        Qwoo_Pay_Watch::opened( $order, 'cardcom' );
         $order->add_order_note( $s['test'] ? 'Cardcom test payment page opened (test terminal).' : 'Cardcom payment page opened. Waiting for the payment.' );
         $order->save();
         return $page['url'];
@@ -394,11 +395,11 @@ class Qwoo_Cardcom {
         $id    = absint( $r->get_param( 'o' ) );
         $sig   = (string) $r->get_param( 'k' );
         $order = $id ? wc_get_order( $id ) : null;
-        if ( ! $order || ! hash_equals( self::sign( $id ), $sig ) || strpos( (string) $order->get_payment_method(), 'cardcom_' ) !== 0 ) {
+        if ( ! $order || ! hash_equals( self::sign( $id ), $sig ) || ! Qwoo_Pay_Watch::has( $order, 'cardcom' ) ) {
             return new WP_REST_Response( [ 'ok' => false ], 404 );
         }
         $result = self::confirm( $order );
-        if ( is_wp_error( $result ) && $result->get_error_code() === 'qwoo_cardcom_retry' ) {
+        if ( is_wp_error( $result ) ) {
             return new WP_REST_Response( [ 'ok' => false ], 503 );
         }
         return new WP_REST_Response( [ 'ok' => true ], 200 );
@@ -408,14 +409,14 @@ class Qwoo_Cardcom {
         $id    = absint( $r->get_param( 'order' ) );
         $key   = (string) $r->get_param( 'key' );
         $order = $id ? wc_get_order( $id ) : null;
-        if ( ! $order || $key === '' || ! hash_equals( $order->get_order_key(), $key ) || strpos( (string) $order->get_payment_method(), 'cardcom_' ) !== 0 ) {
+        if ( ! $order || $key === '' || ! hash_equals( $order->get_order_key(), $key ) || ! Qwoo_Pay_Watch::has( $order, 'cardcom' ) ) {
             return new WP_Error( 'qwoo_cardcom_no_order', 'Order not found.', [ 'status' => 404 ] );
         }
         // At most one question to Cardcom per order every 5 seconds.
         $limit = 'qwoo_cardcom_chk_' . $id;
-        if ( ! $order->is_paid() && ! get_transient( $limit ) ) {
+        if ( ! Qwoo_Pay_Watch::settled( $order ) && ! get_transient( $limit ) ) {
             set_transient( $limit, 1, 5 );
-            self::confirm( $order );
+            Qwoo_Pay_Watch::check( $order, false );
             $order = wc_get_order( $id );
         }
         $response = rest_ensure_response( [ 'paid' => $order->is_paid(), 'status' => $order->get_status() ] );
@@ -423,82 +424,84 @@ class Qwoo_Cardcom {
         return $response;
     }
 
-    /**
-     * Asks Cardcom whether the order's payment page was paid, in full (Openly_Pay_Cardcom::check), and if
-     * so completes the order (once). True when paid, false when not (yet), or a WP_Error when Cardcom
-     * couldn't be asked.
-     */
+    /** Asks about the order's pages and completes it when one was paid (Qwoo_Pay_Watch::check): true, false (not yet) or a WP_Error. */
     public static function confirm( WC_Order $order ) {
-        $lp       = (string) $order->get_meta( '_qwoo_cardcom_lp_id' );
-        $terminal = (string) $order->get_meta( '_qwoo_cardcom_terminal' );
-        $test     = $order->get_meta( '_qwoo_cardcom_test' ) === 'yes';
+        return Qwoo_Pay_Watch::check( $order );
+    }
+
+    /** Asks Cardcom about a page (null: the one the order's meta names): { status, sum, meta (what to keep on the order), tx }, or a WP_Error when it couldn't be asked. */
+    public static function ask( WC_Order $order, ?array $page = null ) {
+        $lp       = Qwoo_Pay_Watch::of( $order, $page, '_qwoo_cardcom_lp_id' );
+        $terminal = Qwoo_Pay_Watch::of( $order, $page, '_qwoo_cardcom_terminal' );
+        $open     = [ 'status' => 'open', 'sum' => 0.0, 'meta' => [], 'tx' => [] ];
         if ( $lp === '' || $terminal === '' ) {
-            return false;
-        }
-        if ( $order->is_paid() ) {
-            return true;
+            return $open;
         }
         $s = self::settings();
         if ( $s['terminal'] !== $terminal || $s['api_name'] === '' ) {
             // The terminal changed since the page opened: Cardcom must be asked with the old one.
-            $order->add_order_note( 'The Cardcom terminal changed after this payment page opened, so the payment can\'t be checked automatically. Check it in Cardcom.' );
+            Qwoo_Pay_Watch::note_once( $order, '_qwoo_cardcom_changed', 'The Cardcom terminal changed after this payment page opened, so the payment can\'t be checked automatically. Check it in Cardcom.' );
+            return $open;
+        }
+        $check = Openly_Pay_Cardcom::check( self::creds(), [ 'lp_id' => $lp, 'terminal' => $terminal, 'test' => Qwoo_Pay_Watch::of( $order, $page, '_qwoo_cardcom_test' ) === 'yes' ], (float) $order->get_total(), (string) $order->get_id() );
+        if ( is_wp_error( $check ) ) {
+            return $check;
+        }
+        if ( $check['status'] === 'other' ) {
+            error_log( 'qwoo: Cardcom result for order ' . $order->get_id() . ' names another order.' );
+            return $open;
+        }
+        $tx = $check['tx'];
+        if ( ! $tx ) {
+            return $open;
+        }
+        // Paid in another currency than the order's: the same number, not the same money.
+        $coin = (int) ( $check['raw']['CoinId'] ?? 0 );
+        if ( $check['status'] === 'paid' && $coin > 0 && $coin !== ( Openly_Pay_Cardcom::COINS[ $order->get_currency() ] ?? 0 ) ) {
+            $check['status'] = 'mismatch';
+        }
+        $meta = [ '_qwoo_cardcom_tx_id' => $tx['id'], '_qwoo_cardcom_approval' => $tx['approval'], '_qwoo_cardcom_last4' => $tx['last4'], '_qwoo_cardcom_payments' => $tx['payments'] ];
+        if ( $tx['doc_number'] !== '' || $tx['doc_url'] !== '' ) {
+            $meta += [ '_qwoo_cardcom_doc_number' => $tx['doc_number'], '_qwoo_cardcom_doc_url' => $tx['doc_url'] ];
+        }
+        return [ 'status' => $check['status'], 'sum' => $check['sum'], 'meta' => $meta, 'tx' => $tx ];
+    }
+
+    /** Completes the order when its page was paid in full (once; Qwoo_Pay_Watch::check holds the lock). True, false or a WP_Error. */
+    public static function settle( WC_Order $order, ?array $page = null ) {
+        $got = self::ask( $order, $page );
+        if ( is_wp_error( $got ) ) {
+            return $got;
+        }
+        if ( $got['status'] === 'open' ) {
             return false;
         }
-
-        // One at a time per order (Cardcom's call and the storefront's check can meet).
-        $lock = 'qwoo_cardcom_lock_' . $order->get_id();
-        if ( ! add_option( $lock, time(), '', 'no' ) ) {
-            if ( time() - (int) get_option( $lock ) < 60 ) {
-                return $order->is_paid();
-            }
-            update_option( $lock, time(), false );
+        Qwoo_Pay_Watch::use_page( $order, $page );
+        foreach ( $got['meta'] as $k => $v ) {
+            $order->update_meta_data( $k, $v );
         }
-        try {
-            $check = Openly_Pay_Cardcom::check( self::creds(), [ 'lp_id' => $lp, 'terminal' => $terminal, 'test' => $test ], (float) $order->get_total(), (string) $order->get_id() );
-            if ( is_wp_error( $check ) ) {
-                return $check;
+        if ( $got['status'] === 'mismatch' ) {
+            if ( $order->get_meta( '_qwoo_cardcom_sum_warned' ) !== 'yes' ) {
+                $order->update_meta_data( '_qwoo_cardcom_sum_warned', 'yes' );
+                $order->add_order_note( sprintf( 'Cardcom reports a payment of %s, but the order total is %s. The order was not marked as paid: check it in Cardcom.', wc_format_decimal( $got['sum'], 2 ), wc_format_decimal( $order->get_total(), 2 ) ) );
+                $order->update_status( 'on-hold' );
+                $order->save();
             }
-            if ( $check['status'] === 'other' ) {
-                error_log( 'qwoo: Cardcom result for order ' . $order->get_id() . ' names another order.' );
-                return false;
-            }
-            if ( $check['status'] === 'open' ) {
-                return false;
-            }
-            if ( $check['status'] === 'mismatch' ) {
-                if ( $order->get_meta( '_qwoo_cardcom_sum_warned' ) !== 'yes' ) {
-                    $order->update_meta_data( '_qwoo_cardcom_sum_warned', 'yes' );
-                    $order->add_order_note( sprintf( 'Cardcom reports a payment of %s, but the order total is %s. The order was not marked as paid: check it in Cardcom.', wc_format_decimal( $check['sum'], 2 ), wc_format_decimal( $order->get_total(), 2 ) ) );
-                    $order->update_status( 'on-hold' );
-                    $order->save();
-                }
-                return false;
-            }
-
-            $tx = $check['tx'];
-            $order->update_meta_data( '_qwoo_cardcom_tx_id', $tx['id'] );
-            $order->update_meta_data( '_qwoo_cardcom_approval', $tx['approval'] );
-            $order->update_meta_data( '_qwoo_cardcom_last4', $tx['last4'] );
-            $order->update_meta_data( '_qwoo_cardcom_payments', $tx['payments'] );
-            if ( $tx['doc_number'] !== '' || $tx['doc_url'] !== '' ) {
-                $order->update_meta_data( '_qwoo_cardcom_doc_number', $tx['doc_number'] );
-                $order->update_meta_data( '_qwoo_cardcom_doc_url', $tx['doc_url'] );
-            }
-            $parts = array_filter( [
-                $tx['last4'] !== '' ? '••' . $tx['last4'] : '',
-                $tx['approval'] !== '' ? 'approval ' . $tx['approval'] : '',
-                (int) $tx['payments'] > 1 ? (int) $tx['payments'] . ' payments' : '',
-                $tx['doc_number'] !== '' ? 'document ' . $tx['doc_number'] : '',
-            ] );
-            $order->add_order_note( ( $test ? 'Paid with Cardcom (test terminal)' : 'Paid with Cardcom' ) . ( $parts ? ': ' . implode( ', ', $parts ) : '' ) . '.' );
-            if ( ! empty( $tx['doc_failed'] ) ) {
-                $order->add_order_note( 'Cardcom didn\'t make the invoice: ' . $tx['doc_error'] );
-            }
-            $order->payment_complete( $tx['id'] );
-            return true;
-        } finally {
-            delete_option( $lock );
+            return false;
         }
+        $tx    = $got['tx'];
+        $parts = array_filter( [
+            $tx['last4'] !== '' ? '••' . $tx['last4'] : '',
+            $tx['approval'] !== '' ? 'approval ' . $tx['approval'] : '',
+            (int) $tx['payments'] > 1 ? (int) $tx['payments'] . ' payments' : '',
+            $tx['doc_number'] !== '' ? 'document ' . $tx['doc_number'] : '',
+        ] );
+        $order->add_order_note( ( $order->get_meta( '_qwoo_cardcom_test' ) === 'yes' ? 'Paid with Cardcom (test terminal)' : 'Paid with Cardcom' ) . ( $parts ? ': ' . implode( ', ', $parts ) : '' ) . '.' );
+        if ( ! empty( $tx['doc_failed'] ) ) {
+            $order->add_order_note( 'Cardcom didn\'t make the invoice: ' . $tx['doc_error'] );
+        }
+        $order->payment_complete( $tx['id'] );
+        return true;
     }
 
     /** Refunds through Cardcom (needs the API password). True, or a WP_Error with Cardcom's message. */
@@ -508,7 +511,7 @@ class Qwoo_Cardcom {
         if ( $tx <= 0 ) {
             return new WP_Error( 'qwoo_cardcom_refund', 'This order has no Cardcom payment to refund.' );
         }
-        $data = Openly_Pay_Cardcom::refund( self::creds(), [], [ 'id' => $tx ], (float) $amount, (float) $order->get_total() );
+        $data = Qwoo_Pay_Watch::refund( $order, $amount, 'Cardcom', static fn() => Openly_Pay_Cardcom::refund( self::creds(), [], [ 'id' => $tx ], (float) $amount, (float) $order->get_total() ) );
         if ( is_wp_error( $data ) ) {
             return $data;
         }
