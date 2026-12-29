@@ -26,7 +26,7 @@ class Qwoo_Accessibility {
     const TEXTS    = [ 'gaps', 'physical', 'other_ways', 'extra' ];
     const SLUG     = 'accessibility-statement';
     /** Our own wording of the statement: raise it when the text changes, and its date moves in each store. */
-    const WORDING        = 2;
+    const WORDING        = 3;
     const WORDING_OPTION = 'qwoo_a11y_wording';
 
     public static function init() {
@@ -34,13 +34,30 @@ class Qwoo_Accessibility {
         add_action( 'init', [ __CLASS__, 'wording_since' ] );
     }
 
-    /** The day our current wording reached this store (kept on the first run after an update). */
+    /**
+     * The day our current wording reached this store (kept on the first run after an update). `tell` = the store had an
+     * earlier wording, so Home asks the owner to read the new one until they say they did (a new store isn't asked).
+     */
     public static function wording_since(): int {
         $w = get_option( self::WORDING_OPTION, [] );
         if ( is_array( $w ) && (int) ( $w['v'] ?? 0 ) === self::WORDING && ! empty( $w['at'] ) ) return (int) $w['at'];
         $now = time();
-        update_option( self::WORDING_OPTION, [ 'v' => self::WORDING, 'at' => $now ], true );
+        $had = is_array( $w ) && (int) ( $w['v'] ?? 0 ) > 0;
+        update_option( self::WORDING_OPTION, [ 'v' => self::WORDING, 'at' => $now ] + ( $had ? [ 'tell' => 1 ] : [] ), true );
         return $now;
+    }
+
+    /** Home → "Your accessibility statement was updated": still to read. */
+    private static function wording_unread(): bool {
+        self::wording_since();
+        $w = get_option( self::WORDING_OPTION, [] );
+        return is_array( $w ) && ! empty( $w['tell'] );
+    }
+
+    /** The owner read the new wording: Home stops asking. The date stays. */
+    public static function wording_read(): void {
+        $at = self::wording_since();
+        update_option( self::WORDING_OPTION, [ 'v' => self::WORDING, 'at' => $at ], true );
     }
 
     /** The saved settings, always clean (never saved: on, every feature, no coordinator). */
@@ -147,6 +164,7 @@ class Qwoo_Accessibility {
         return [
             'coordinator_missing' => trim( $s['coordinator']['name'] ) === '' || ( $s['coordinator']['email'] === '' && $s['coordinator']['phone'] === '' ),
             'images_no_alt'       => self::images_without_alt(),
+            'wording_new'         => self::wording_unread(),
         ];
     }
 
@@ -247,8 +265,8 @@ class Qwoo_Accessibility {
 
     /**
      * { title, html, updated } in the language asked for (the store's main one by default). Only what
-     * was checked or is in the storefront's code is claimed (wording agreed with Legal, 2026-12-17:
-     * notes/accessibility.md); nothing says "compliant". Changing the text: raise WORDING too.
+     * was checked or is in the storefront's code is claimed (wording agreed with Legal, 2026-12-17, and the line
+     * about what isn't accessible yet approved by the owner, 2026-12-29: notes/accessibility.md); nothing says "compliant". Changing the text: raise WORDING too.
      */
     public static function statement( string $lang = '' ): array {
         $lang  = isset( Qwoo_Store_Language::LANGS[ $lang ] ) ? $lang : Qwoo_Store_Language::get();
@@ -274,7 +292,7 @@ class Qwoo_Accessibility {
                 'האתר מתחשב בהגדרת "הפחתת תנועה" של המכשיר.',
             ] ) );
             if ( $s['on'] ) $h .= '<h2>כלי ההתאמות</h2><p>' . self::tool_text( $s, true ) . '</p>';
-            $h .= '<h2>מה עוד לא נגיש</h2>' . ( trim( $t['gaps'] ?? '' ) !== '' ? self::paras( $t['gaps'] ) : '<p>אם מצאתם חלק באתר שלא נוח לשימוש, ספרו לנו ונשתדל לעזור.</p>' );
+            $h .= '<h2>מה עוד לא נגיש</h2><p>לא כל חלקי האתר נגישים עדיין. חלק מהפעולות, למשל חיפוש באתר ומעבר בין עמודים, עלולות להיות קשות לשימוש עם קורא מסך. נתקלתם בקושי? פנו אלינו בפרטים שבהמשך העמוד, ונשתדל לעזור.</p>' . self::paras( (string) ( $t['gaps'] ?? '' ) );
             if ( trim( $t['physical'] ?? '' ) !== '' ) $h .= '<h2>נגישות פיזית</h2>' . self::paras( $t['physical'] );
             if ( trim( $t['other_ways'] ?? '' ) !== '' ) $h .= '<h2>דרכים נוספות לקבל שירות</h2>' . self::paras( $t['other_ways'] );
             if ( trim( $t['extra'] ?? '' ) !== '' ) $h .= self::paras( $t['extra'] );
@@ -296,7 +314,7 @@ class Qwoo_Accessibility {
                 'The site takes your device\'s "reduce motion" setting into account.',
             ] ) );
             if ( $s['on'] ) $h .= '<h2>The accessibility tool</h2><p>' . self::tool_text( $s, false ) . '</p>';
-            $h .= '<h2>What isn\'t accessible yet</h2>' . ( trim( $t['gaps'] ?? '' ) !== '' ? self::paras( $t['gaps'] ) : '<p>If part of the site is hard to use, tell us and we\'ll try to help.</p>' );
+            $h .= '<h2>What isn\'t accessible yet</h2><p>Not every part of the site is accessible yet. Some actions, such as searching the site and moving between pages, may be hard to use with a screen reader. Having trouble? Contact us using the details below and we\'ll try to help.</p>' . self::paras( (string) ( $t['gaps'] ?? '' ) );
             if ( trim( $t['physical'] ?? '' ) !== '' ) $h .= '<h2>Physical access</h2>' . self::paras( $t['physical'] );
             if ( trim( $t['other_ways'] ?? '' ) !== '' ) $h .= '<h2>Other ways to get our service</h2>' . self::paras( $t['other_ways'] );
             if ( trim( $t['extra'] ?? '' ) !== '' ) $h .= self::paras( $t['extra'] );

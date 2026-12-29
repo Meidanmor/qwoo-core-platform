@@ -69,6 +69,7 @@ class Qwoo_Platform_Dashboard {
         // The platform's workers clock: run what's due, answer the next due time.
         'subscriptions_tick' => 'action_subscriptions_tick',
         'legal_reviewed'  => 'action_legal_reviewed',
+        'a11y_read'       => 'action_a11y_read',
         'time_checked'    => 'action_time_checked',
         'products_list'   => 'action_products_list',
         'product_get'     => 'action_product_get',
@@ -669,6 +670,12 @@ class Qwoo_Platform_Dashboard {
     /** The owner checked the store's time zone: the Overview stops asking. */
     private static function action_time_checked( array $params ) {
         update_option( 'qwoo_time_checked', time(), false );
+        return [ 'ok' => true ];
+    }
+
+    /** The owner read the statement's new wording: the Overview stops asking. */
+    private static function action_a11y_read( array $params ) {
+        if ( class_exists( 'Qwoo_Accessibility' ) ) Qwoo_Accessibility::wording_read();
         return [ 'ok' => true ];
     }
 
