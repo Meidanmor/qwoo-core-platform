@@ -117,6 +117,12 @@ class Qwoo_Custom_Code {
         'he' => [ 'title' => 'אנחנו משתמשים בעוגיות', 'text' => 'אנחנו משתמשים בעוגיות כדי להפעיל את החנות ולשפר את החוויה שלך.' ],
     ];
 
+    /** The same for a website without a store. */
+    const DEFAULT_TEXTS_SITE = [
+        'en' => [ 'title' => 'We use cookies', 'text' => 'We use cookies to run the website and to improve your experience.' ],
+        'he' => [ 'title' => 'אנחנו משתמשים בעוגיות', 'text' => 'אנחנו משתמשים בעוגיות כדי להפעיל את האתר ולשפר את החוויה שלך.' ],
+    ];
+
     /** Addresses that are never worth listing (XML namespaces inside SVGs and the like). */
     const IGNORED_HOSTS = [ 'www.w3.org', 'w3.org', 'schema.org', 'www.schema.org' ];
 
@@ -465,8 +471,9 @@ class Qwoo_Custom_Code {
             }
         }
         $langs = class_exists( 'Qwoo_Store_Language' ) ? array_unique( array_merge( [ Qwoo_Store_Language::get() ], Qwoo_Store_Language::extra() ) ) : [ 'en' ];
+        $start = QWOO_HAS_SHOP ? self::DEFAULT_TEXTS : self::DEFAULT_TEXTS_SITE;
         foreach ( $langs as $lang ) {
-            foreach ( self::DEFAULT_TEXTS[ $lang ] ?? self::DEFAULT_TEXTS['en'] as $key => $text ) {
+            foreach ( $start[ $lang ] ?? $start['en'] as $key => $text ) {
                 if ( ! array_key_exists( $key, $texts[ $lang ] ?? [] ) ) $texts[ $lang ][ $key ] = $text;
             }
         }

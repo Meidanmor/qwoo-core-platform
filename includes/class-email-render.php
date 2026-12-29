@@ -121,7 +121,7 @@ class Qwoo_Email_Render {
             'padV'   => (int) self::num( $d['padV'] ?? null, 10, 0, 80 ),
             'padH'   => (int) self::num( $d['padH'] ?? null, 24, 0, 60 ),
             'hideOn' => in_array( $d['hideOn'] ?? '', [ 'phone', 'desktop' ], true ) ? $d['hideOn'] : '',
-            'showIf' => in_array( $d['showIf'] ?? '', self::SHOW_IF, true ) ? $d['showIf'] : '',
+            'showIf' => in_array( $d['showIf'] ?? '', self::SHOW_IF, true ) ? ( $d['showIf'] ?? '' ) : '',
         ];
         $font = isset( self::FONTS[ $d['font'] ?? '' ] ) ? (string) ( $d['font'] ?? '' ) : '';
         $text = [ 'font' => $font, 'weight' => in_array( (int) ( $d['weight'] ?? 0 ), [ 400, 500, 600, 700 ], true ) ? (int) $d['weight'] : 0, 'color' => sanitize_hex_color( (string) ( $d['color'] ?? '' ) ) ?: '', 'lh' => self::num( $d['lh'] ?? null, 0, 0, 3 ) ];

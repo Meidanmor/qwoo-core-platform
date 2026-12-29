@@ -140,8 +140,8 @@ class Qwoo_Inbox {
             'position' => min( 88, max( 12, (int) ( $h['position'] ?? 50 ) ) ),
             'label'    => $text( $h['label'] ?? '', 30 ),
             'title'    => $text( $h['title'] ?? '', 60 ),
-            'bg'       => (string) ( sanitize_hex_color( is_scalar( $h['bg'] ?? '' ) ? (string) $h['bg'] : '' ) ?: '' ),
-            'color'    => (string) ( sanitize_hex_color( is_scalar( $h['color'] ?? '' ) ? (string) $h['color'] : '' ) ?: '' ),
+            'bg'       => (string) ( sanitize_hex_color( is_scalar( $h['bg'] ?? null ) ? (string) $h['bg'] : '' ) ?: '' ),
+            'color'    => (string) ( sanitize_hex_color( is_scalar( $h['color'] ?? null ) ? (string) $h['color'] : '' ) ?: '' ),
             'answers'  => $on( 'answers' ),
             'order'    => $on( 'order' ),
             'write'    => $on( 'write' ),
@@ -156,6 +156,11 @@ class Qwoo_Inbox {
         $h = self::clean_help( is_array( $s ) ? ( $s['help'] ?? [] ) : [] );
         if ( ! $h['on'] || ! self::help_allowed() ) return null;
         unset( $h['on'] );
+        // A website without a store has no orders to look up, and its ready-made topics don't speak about buying.
+        if ( ! QWOO_HAS_SHOP ) {
+            $h['order'] = false;
+            if ( ! $h['topics'] ) $h['topics'] = self::he() ? [ 'שאלה', 'קביעת פגישה', 'משהו אחר' ] : [ 'A question', 'Make an appointment', 'Something else' ];
+        }
         return $h + [ 'answer_time' => mb_substr( sanitize_text_field( (string) ( is_array( $s ) ? ( $s['answer_time'] ?? '' ) : '' ) ), 0, 80 ) ];
     }
 

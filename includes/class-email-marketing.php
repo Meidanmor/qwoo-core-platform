@@ -104,7 +104,9 @@ class Qwoo_Email_Marketing {
             'ad_label'   => $il || $main === 'he',
             'ad_word'    => $main === 'he' ? 'פרסומת' : 'Advertisement',
             'optin_on'   => false,
-            'optin_text' => $main === 'he' ? 'אני רוצה לקבל מהחנות מבצעים ועדכונים במייל' : 'Send me offers and news from this store by email',
+            'optin_text' => QWOO_HAS_SHOP
+                ? ( $main === 'he' ? 'אני רוצה לקבל מהחנות מבצעים ועדכונים במייל' : 'Send me offers and news from this store by email' )
+                : ( $main === 'he' ? 'אני רוצה לקבל מכם מבצעים ועדכונים במייל' : 'Send me offers and news by email' ),
         ], is_array( $saved ) ? $saved : [] );
     }
 
