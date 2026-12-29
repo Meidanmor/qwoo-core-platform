@@ -55,7 +55,7 @@ class Openly_Bk {
     // 1.5.0: who agreed to news and offers, the stop link, what every ad carries.
     use Openly_Bk_News;
 
-    const VERSION     = '1.5.3';
+    const VERSION     = '1.5.4';
     const BUSY_TTL    = 120;
     const UNIT        = 300; // 5 minutes
     const PAY         = [ 'free', 'full', 'deposit', 'there' ];
@@ -373,7 +373,9 @@ class Openly_Bk {
             'params' => array_values( $fill ), 'payloads' => [ 'c:' . (int) $b['id'] . ':' . $key, 'x:' . (int) $b['id'] . ':' . $key ], 'sms' => $sms,
         ] );
         $sent = is_array( $res ) ? (string) ( $res['sent'] ?? '' ) : '';
-        self::log( (int) $b['id'], $sent !== '' ? 'phone' : 'phone_fail', $sent !== '' ? $sent . ':' . $id : ( is_array( $res ) ? (string) ( $res['error'] ?? '' ) : 'unreachable' ) . ':' . $id );
+        // The SMS's id at the platform: it adds "delivered" / "didn't arrive" to the history by it (QP_Sms_Log).
+        $ref  = is_array( $res ) && preg_match( '/^[A-Za-z0-9-]{8,40}$/', (string) ( $res['ref'] ?? '' ) ) ? ':' . $res['ref'] : '';
+        self::log( (int) $b['id'], $sent !== '' ? 'phone' : 'phone_fail', $sent !== '' ? $sent . ':' . $id . $ref : ( is_array( $res ) ? (string) ( $res['error'] ?? '' ) : 'unreachable' ) . ':' . $id );
     }
 
     /**
@@ -2027,12 +2029,16 @@ class Openly_Bk {
         if ( ! $team && in_array( $id, [ 'booking_confirmed', 'booking_moved', 'booking_reminder' ], true ) ) {
             $files[ 'booking-' . (int) $b['id'] . '.ics' ] = self::ics_for( $b );
         }
+        $result = '';
         try {
             self::port()->mail( $id, $to, $defaults[ $id ] ?? '{store_name}', $args, $files );
+            // Sent, failed or switched off by the owner: only what really went out is written as sent.
+            if ( method_exists( self::port(), 'mail_result' ) ) $result = self::port()->mail_result();
         } catch ( \Throwable $e ) {
+            $result = 'failed';
             error_log( '[openly bookings] email ' . $id . ': ' . $e->getMessage() ); // phpcs:ignore
         }
-        self::log( (int) $b['id'], 'email', $id );
+        if ( $result !== 'off' ) self::log( (int) $b['id'], $result === 'failed' ? 'email_fail' : 'email', $id );
     }
 
     /* ---------------- the customer confirms (asked before the appointment) ---------------- */
