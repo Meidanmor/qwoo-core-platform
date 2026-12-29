@@ -620,6 +620,10 @@ abstract class Shop_Builder_Constants {
             'drawer_pin' => [ 'type' => 'toggle', 'label' => 'Keep at the bottom of the drawer', 'tab' => 'advanced', 'group' => 'Position', 'default' => false,
                     'pages' => [ 'drawer_menu', 'drawer_cart', 'drawer_wishlist' ],
                     'help' => 'For a section placed straight in the drawer (not inside another one): it stays at the bottom, e.g. the total and the checkout button, while the rest scrolls.' ],
+            // A header that floats over the first section: this row slides open once that section (or its scroll story) is over.
+            'header_late' => [ 'type' => 'toggle', 'label' => 'Show after the opening', 'tab' => 'advanced', 'group' => 'Position', 'default' => false,
+                    'pages' => [ 'header' ],
+                    'help' => 'For a header that floats over the first section: this row stays hidden over the opening picture, film or scroll story and slides in when the header turns solid. Other headers always show it.' ],
             'overflow' => [ 'type' => 'select', 'label' => 'Overflow', 'tab' => 'advanced', 'group' => 'Position', 'responsive' => true, 'default' => 'visible',
                     'options' => [ 'visible' => 'Show everything', 'hidden' => 'Cut off what sticks out' ],
                     'help' => 'For items placed partly outside the section. Sticky items inside it keep working.' ],
