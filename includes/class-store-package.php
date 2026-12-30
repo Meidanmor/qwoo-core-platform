@@ -60,7 +60,7 @@ class Qwoo_Store_Package_Base {
 
     /** General options that come along (country and how prices are written: a booking can have a price). */
     const SETTINGS = [
-        'woocommerce_default_country', 'woocommerce_currency', 'woocommerce_currency_pos', 'woocommerce_price_thousand_sep',
+        'woocommerce_default_country', 'woocommerce_currency', 'woocommerce_currency_pos', 'qwoo_currency_show', 'woocommerce_price_thousand_sep',
         'woocommerce_price_decimal_sep', 'woocommerce_price_num_decimals',
     ];
 

@@ -148,6 +148,7 @@ if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-subscriptions.php';
 if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-deals.php';
 if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-zero-price.php';
 if ( QWOO_HAS_SHOP ) require_once QWOO_PATH . 'shop/class-sample-products.php';
+require_once QWOO_PATH . 'includes/class-currency-show.php';
 require_once QWOO_PATH . 'includes/class-shop-mode.php';
 require_once QWOO_PATH . 'includes/class-accessibility.php';
 require_once QWOO_PATH . 'includes/class-floating-buttons.php';
