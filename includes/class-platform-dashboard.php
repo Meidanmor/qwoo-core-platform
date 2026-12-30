@@ -1382,7 +1382,9 @@ class Qwoo_Platform_Dashboard_Base {
     }
 
     protected static function action_job_pulse( array $params ) {
-        return Qwoo_Job_Pulse::status();
+        $status = Qwoo_Job_Pulse::status();
+        if ( ! empty( $params['kick'] ) ) Qwoo_Job_Pulse::kick();
+        return $status;
     }
 
     /** Whether the platform's plan lets this store use a premium addon. */

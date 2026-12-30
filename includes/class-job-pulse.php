@@ -10,7 +10,7 @@ defined( 'ABSPATH' ) || exit;
 
 class Qwoo_Job_Pulse {
 
-    const OPTION = 'qwoo_job_pulse'; // { since, start, done, errors: { part: { at, text } } }
+    const OPTION = 'qwoo_job_pulse'; // { since, start, done, ran, errors: { part: { at, text } } }
     const GRACE  = 45 * MINUTE_IN_SECONDS; // three runs late
 
     private static function get(): array {
@@ -25,6 +25,18 @@ class Qwoo_Job_Pulse {
     /** The hosting account's job: before and after its run (a visit's run doesn't count here). */
     public static function started(): void { self::set( [ 'start' => time() ] ); }
     public static function finished(): void { self::set( [ 'done' => time() ] ); }
+
+    /** Any run ended: the hosting account's job, a visit's, or one the platform asked for. */
+    public static function ran(): void { self::set( [ 'ran' => time() ] ); }
+
+    /**
+     * The platform's clock asks for a run when the hosting account's own job is silent (2026-12-30: on newer stores it never
+     * started). Nothing happens when a run ended a moment ago.
+     */
+    public static function kick(): void {
+        $p = self::get();
+        if ( max( (int) ( $p['done'] ?? 0 ), (int) ( $p['ran'] ?? 0 ) ) < time() - 12 * MINUTE_IN_SECONDS ) Qwoo_Push_Engine::spawn_soon();
+    }
 
     /** One part of a run failed (the others went on). */
     public static function failed( string $part, Throwable $e ): void {
@@ -47,6 +59,7 @@ class Qwoo_Job_Pulse {
             'since'  => (int) $p['since'],
             'start'  => (int) ( $p['start'] ?? 0 ),
             'done'   => (int) ( $p['done'] ?? 0 ),
+            'ran'    => (int) ( $p['ran'] ?? 0 ),
             'errors' => array_map( static fn( $e ) => (string) ( $e['text'] ?? '' ), $errors ),
             'late'   => self::late(),
         ];

@@ -641,6 +641,7 @@ class Qwoo_Push_Engine {
             self::parts( $start + $budget );
             self::finish_sends();
             self::prune();
+            Qwoo_Job_Pulse::ran();
         } catch ( Throwable $e ) {
             Qwoo_Job_Pulse::failed( 'run', $e );
         } finally {
