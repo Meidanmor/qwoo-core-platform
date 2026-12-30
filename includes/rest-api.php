@@ -14,6 +14,7 @@ add_action('rest_api_init', function () {
             return rest_ensure_response([
                 'enabled' => ! empty( $methods ),
                 'methods' => $methods,
+                'bubble'  => $methods ? Shop_Settings_Builder::contact_bubble() : null,
             ]);
         },
     ]);

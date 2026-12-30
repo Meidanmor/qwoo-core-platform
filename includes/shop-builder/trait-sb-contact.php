@@ -90,6 +90,27 @@ trait SB_Contact {
     }
 
     /**
+     * The small bubble next to the Contact Button (2026-12-30): a title and a line, off until one of them is written.
+     * when: section = after the page's first section (a film, a banner), soon = a few seconds after the page opens,
+     * button = the button itself also waits for the end of the first section.
+     */
+    public static function clean_contact_bubble( $b ): array {
+        $b = is_array( $b ) ? $b : [];
+        return [
+                'title' => mb_substr( sanitize_text_field( (string) ( $b['title'] ?? '' ) ), 0, 60 ),
+                'text'  => mb_substr( sanitize_text_field( (string) ( $b['text'] ?? '' ) ), 0, 140 ),
+                'when'  => in_array( $b['when'] ?? '', [ 'soon', 'button' ], true ) ? $b['when'] : 'section',
+        ];
+    }
+
+    /** For the storefront: null when no words are set or the button is off. */
+    public static function contact_bubble(): ?array {
+        $c = (array) ( get_option( 'shop_builder_options', [] )['contact'] ?? [] );
+        $b = self::clean_contact_bubble( $c['bubble'] ?? [] );
+        return ( empty( $c['enabled'] ) || $b['title'] . $b['text'] === '' ) ? null : $b;
+    }
+
+    /**
      * Public: returns only the data the frontend actually needs — enabled
      * methods with a ready-to-use href — and only if the master toggle is
      * on. Used by the /qwoo/v1/contact-options REST endpoint. Delivered
