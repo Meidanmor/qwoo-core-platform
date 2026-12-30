@@ -2634,7 +2634,9 @@ class Qwoo_Platform_Dashboard {
     }
 
     private static function action_job_pulse( array $params ) {
-        return Qwoo_Job_Pulse::status();
+        $status = Qwoo_Job_Pulse::status();
+        if ( ! empty( $params['kick'] ) ) Qwoo_Job_Pulse::kick();
+        return $status;
     }
 
     private static function action_subscriptions_tick( array $params ) {
