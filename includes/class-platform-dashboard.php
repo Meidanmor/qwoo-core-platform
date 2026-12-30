@@ -2376,6 +2376,8 @@ class Qwoo_Platform_Dashboard {
                 'country'        => $country,
                 'state'          => $state,
                 'currency'       => get_woocommerce_currency(),
+                // The sign or the short name next to prices (Qwoo_Currency_Show).
+                'currency_show'  => class_exists( 'Qwoo_Currency_Show' ) ? Qwoo_Currency_Show::get() : 'sign',
                 'weight_unit'    => (string) get_option( 'woocommerce_weight_unit', 'kg' ),
                 'dimension_unit' => (string) get_option( 'woocommerce_dimension_unit', 'cm' ),
                 // What shoppers see (Qwoo_Store_Language).
@@ -2718,6 +2720,12 @@ class Qwoo_Platform_Dashboard {
                 }
                 break;
 
+            case 'money':
+                if ( ! class_exists( 'Qwoo_Currency_Show' ) || ! Qwoo_Currency_Show::save( (string) ( $v['currency_show'] ?? '' ) ) ) {
+                    return new WP_Error( 'qwoo_currency_show', 'Choose one of the options.' );
+                }
+                break;
+
             case 'product_start':
                 $start = (string) ( $v['product_start'] ?? '' );
                 if ( ! in_array( $start, [ 'none', 'first' ], true ) ) {
@@ -2768,6 +2776,8 @@ class Qwoo_Platform_Dashboard {
                 if ( is_wp_error( $saved ) ) {
                     return $saved;
                 }
+                // Older dashboards don't send it: nothing changes then.
+                if ( class_exists( 'Qwoo_Currency_Show' ) && isset( $v['currency_show'] ) ) Qwoo_Currency_Show::save( (string) $v['currency_show'] );
                 if ( class_exists( 'Qwoo_Store_Emails' ) && is_email( (string) $email ) ) Qwoo_Store_Emails::primary_changed( (string) $email );
                 if ( $name !== null ) {
                     update_option( 'blogname', $name );

@@ -54,7 +54,7 @@ class Qwoo_Store_Package {
 
     /** WooCommerce settings that come along (the move's list without the shop's own address). */
     const SETTINGS = [
-        'woocommerce_default_country', 'woocommerce_currency', 'woocommerce_currency_pos', 'woocommerce_price_thousand_sep',
+        'woocommerce_default_country', 'woocommerce_currency', 'woocommerce_currency_pos', 'qwoo_currency_show', 'woocommerce_price_thousand_sep',
         'woocommerce_price_decimal_sep', 'woocommerce_price_num_decimals', 'woocommerce_weight_unit', 'woocommerce_dimension_unit',
         'woocommerce_allowed_countries', 'woocommerce_all_except_countries', 'woocommerce_specific_allowed_countries',
         'woocommerce_ship_to_countries', 'woocommerce_specific_ship_to_countries', 'woocommerce_default_customer_address',

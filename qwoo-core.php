@@ -138,6 +138,7 @@ require_once QWOO_PATH . 'includes/class-subscriptions.php';
 // Deals (2026-12-14): price rules that apply in the cart by themselves (buy X get Y, steps, bundles, spend and get, free shipping).
 require_once QWOO_PATH . 'includes/class-deals.php';
 require_once QWOO_PATH . 'includes/class-zero-price.php';
+require_once QWOO_PATH . 'includes/class-currency-show.php';
 require_once QWOO_PATH . 'includes/class-sample-products.php';
 require_once QWOO_PATH . 'includes/class-shop-mode.php';
 require_once QWOO_PATH . 'includes/class-accessibility.php';
