@@ -973,6 +973,8 @@ trait SB_Sanitizers {
                 'sticky_mode' => in_array( $mode, [ 'sticky', 'fixed' ], true ) ? $mode : 'sticky',
                 'solid_bg'    => self::sanitize_color_value( $in['solid_bg'] ?? ( $old['solid_bg'] ?? '' ) ),
                 'solid_text'  => self::sanitize_color_value( $in['solid_text'] ?? ( $old['solid_text'] ?? '' ) ),
+                // Once solid: glass in the colour of the section it's over (aura AppHeader readTone), instead of the two colours above.
+                'solid_match' => ! empty( $in['solid_match'] ?? ( $old['solid_match'] ?? false ) ),
                 // The gap above the header while it stays. (`away_rows`, "Sections that scroll away", was removed: the user's call.)
                 'sticky_top'  => self::sanitize_css_length( $in['sticky_top'] ?? ( $old['sticky_top'] ?? '' ) ),
                 // The whole header's background and padding (around its sections); empty = the site's background, no padding.
@@ -1182,6 +1184,8 @@ trait SB_Sanitizers {
             $clean['contact'] = [
                     'enabled' => ! empty( $input['contact']['enabled'] ),
                     'methods' => $this->sanitize_contact_methods( $input['contact']['methods'] ?? [] ),
+                    // A screen that doesn't know the bubble yet keeps the saved one.
+                    'bubble'  => self::clean_contact_bubble( $input['contact']['bubble'] ?? ( ( (array) get_option( 'shop_builder_options', [] ) )['contact']['bubble'] ?? [] ) ),
             ];
         }
 

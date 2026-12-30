@@ -148,6 +148,7 @@ trait SB_Platform {
                     'sticky_mode' => ( $o['header']['settings']['sticky_mode'] ?? '' ) === 'fixed' ? 'fixed' : 'sticky',
                     'solid_bg'    => (string) ( $o['header']['settings']['solid_bg'] ?? '' ),
                     'solid_text'  => (string) ( $o['header']['settings']['solid_text'] ?? '' ),
+                    'solid_match' => ! empty( $o['header']['settings']['solid_match'] ),
                     'sticky_top'  => (string) ( $o['header']['settings']['sticky_top'] ?? '' ),
                     'bg'          => (string) ( $o['header']['settings']['bg'] ?? '' ),
                     'padding'     => self::sanitize_header_padding( $o['header']['settings']['padding'] ?? [] ),
@@ -203,6 +204,7 @@ trait SB_Platform {
                         'enabled' => ! empty( $m['enabled'] ),
                     ];
                 }, (array) ( $o['contact']['methods'] ?? [] ) ) ),
+                'bubble'  => self::clean_contact_bubble( $o['contact']['bubble'] ?? [] ),
             ],
             // Store builder → Floating buttons (the defaults until saved).
             'floating' => class_exists( 'Qwoo_Floating_Buttons' ) ? Qwoo_Floating_Buttons::settings( $o ) : null,

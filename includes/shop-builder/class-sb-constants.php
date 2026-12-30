@@ -464,7 +464,7 @@ abstract class Shop_Builder_Constants {
                     'help' => 'Only when Until is less than 100.' ],
             'sc_while' => [ 'type' => 'select', 'label' => 'While Shown', 'tab' => 'advanced', 'group' => 'Scroll story', 'in_scene' => 'story', 'default' => 'none',
                     'options' => [ 'none' => 'Stays still', 'drift_up' => 'Drifts up', 'drift_down' => 'Drifts down', 'drift_side' => 'Drifts sideways', 'grow' => 'Slowly grows',
-                            'shrink' => 'Slowly shrinks', 'zoom_out' => 'Zooms out from close', 'turn' => 'Slowly turns', 'open' => 'Opens from a small circle to the full screen', 'custom' => 'My own movement' ] ],
+                            'shrink' => 'Slowly shrinks', 'zoom_out' => 'Zooms out from close', 'turn' => 'Slowly turns', 'open' => 'Opens from a small circle to the full screen', 'draw' => 'Draws itself from the side', 'custom' => 'My own movement' ] ],
             'sc_open_at' => [ 'type' => 'anchor', 'label' => 'Open From (Anchor ID)', 'tab' => 'advanced', 'group' => 'Scroll story', 'in_scene' => 'story', 'show_if' => [ 'sc_while' => 'open' ],
                     'help' => 'The anchor ID of a small block in this story, for example an empty round box beside a word: the picture starts there. Empty: the middle.' ],
             'sc_move_x' => [ 'type' => 'number', 'label' => 'Move Sideways (px)', 'tab' => 'advanced', 'group' => 'Scroll story', 'in_scene' => 'story', 'min' => -1200, 'max' => 1200, 'default' => 0,
@@ -646,8 +646,8 @@ abstract class Shop_Builder_Constants {
                     'pages' => [ 'header' ],
                     'help' => 'For a header that floats over the first section: this row stays hidden over the opening picture, film or scroll story and slides in when the header turns solid. Other headers always show it.' ],
             'overflow' => [ 'type' => 'select', 'label' => 'Overflow', 'tab' => 'advanced', 'group' => 'Position', 'responsive' => true, 'default' => 'visible',
-                    'options' => [ 'visible' => 'Show everything', 'hidden' => 'Cut off what sticks out' ],
-                    'help' => 'For items placed partly outside the section. Sticky items inside it keep working.' ],
+                    'options' => [ 'visible' => 'Show everything', 'hidden' => 'Cut off what sticks out', 'scroll' => 'Swipe sideways' ],
+                    'help' => '"Cut off": for items placed partly outside the section; sticky items inside it keep working. "Swipe sideways": a row (Direction: Row) with more items than fit is swiped, on one line.' ],
             'hide_on' => [ 'type' => 'devices', 'label' => 'Hide On', 'tab' => 'advanced' ],
     ] + self::AUDIENCE_FIELDS + self::EVENT_FIELDS + [
             'anchor_id' => [ 'type' => 'anchor', 'label' => 'Anchor ID', 'tab' => 'advanced',
@@ -759,6 +759,7 @@ abstract class Shop_Builder_Constants {
             'bag_outline'  => [ 'label' => 'Bag outline',   'icon' => 'shopping_bag' ],
             'basket'       => [ 'label' => 'Basket',        'icon' => 'shopping_basket' ],
             'tote'         => [ 'label' => 'Tote',          'icon' => 'local_mall' ],
+            'bag_thin'     => [ 'label' => 'Bag, thin lines', 'icon' => 'shopping_bag' ],
     ];
     const WISHLIST_ICONS = [
             'heart_outline' => [ 'label' => 'Heart outline', 'icon' => 'favorite_border' ],
@@ -772,6 +773,7 @@ abstract class Shop_Builder_Constants {
             'short'     => [ 'label' => 'Short lines',  'icon' => 'segment' ],
             'dots'      => [ 'label' => 'Dots',         'icon' => 'more_vert' ],
             'grid'      => [ 'label' => 'Grid',         'icon' => 'apps' ],
+            'thin'      => [ 'label' => 'Three thin lines', 'icon' => 'menu' ],
     ];
 
     const SEARCH_ICONS = [
@@ -817,6 +819,7 @@ abstract class Shop_Builder_Constants {
             'person'         => [ 'label' => 'Person',         'icon' => 'person' ],
             'account_circle' => [ 'label' => 'Person in a circle', 'icon' => 'account_circle' ],
             'login'          => [ 'label' => 'Sign in arrow',  'icon' => 'login' ],
+            'person_thin'    => [ 'label' => 'Person, thin lines', 'icon' => 'person_outline' ],
     ];
 
     const ICON_SETS = [
@@ -975,6 +978,7 @@ abstract class Shop_Builder_Constants {
     const CHECKOUT_FIELD_LOOK = [
         'field_look' => [ 'type' => 'select', 'label' => 'Fields', 'tab' => 'style', 'default' => 'filled',
                 'options' => [ 'filled' => 'Filled', 'outlined' => 'Outlined', 'standard' => 'Underlined', 'borderless' => 'Plain' ] ],
+                'field_radius' => [ 'type' => 'length', 'label' => 'Field Corner Radius', 'tab' => 'style', 'placeholder' => 'e.g. 14px' ],
     ];
 
     /**
@@ -1270,6 +1274,10 @@ abstract class Shop_Builder_Constants {
                             'custom_icon' => [ 'type' => 'image', 'accept' => 'svg', 'label' => 'Your Own Icon (SVG)', 'tab' => 'content', 'show_if' => [ 'icon' => 'custom' ] ],
                             'icon_position' => [ 'type' => 'select', 'label' => 'Icon Position', 'tab' => 'content', 'default' => 'start', 'show_if' => [ 'show_icon' => true ],
                                     'options' => [ 'start' => 'Before the text', 'end' => 'After the text' ] ],
+                            'glass'      => [ 'type' => 'toggle', 'label' => 'Frosted glass', 'tab' => 'style', 'group' => 'Button', 'subgroup' => 'Colors', 'default' => false,
+                                    'help' => 'For a see-through button over a picture or a film: blurs what is behind it and adds a thin line around it.' ],
+                            'icon_edge'  => [ 'type' => 'toggle', 'label' => 'Icon at the button\'s edge', 'tab' => 'content', 'default' => false, 'show_if' => [ 'show_icon' => true ],
+                                    'help' => 'For a wide button: the text stays in the middle and the icon sits at the end of the button.' ],
                             'icon_size'  => [ 'type' => 'length', 'label' => 'Icon Size', 'tab' => 'style', 'group' => 'Icon', 'placeholder' => '1.4em', 'show_if' => [ 'show_icon' => true ] ],
                             'icon_gap'   => [ 'type' => 'length', 'label' => 'Space Between Icon and Text', 'tab' => 'style', 'group' => 'Icon', 'responsive' => true, 'placeholder' => '12px', 'show_if' => [ 'show_icon' => true ] ],
                             'icon_align' => [ 'type' => 'select', 'label' => 'Icon Alignment', 'tab' => 'style', 'group' => 'Icon', 'responsive' => true, 'default' => '', 'show_if' => [ 'show_icon' => true ],
@@ -2385,6 +2393,7 @@ abstract class Shop_Builder_Constants {
                                     'help' => 'Next to Checkout. Handy in the cart drawer.' ],
                             'button_bg'     => [ 'type' => 'color', 'label' => 'Button Color', 'tab' => 'style', 'default' => '' ],
                             'button_text'   => [ 'type' => 'color', 'label' => 'Button Text Color', 'tab' => 'style', 'default' => '' ],
+                            'button_radius' => [ 'type' => 'length', 'label' => 'Button Corner Radius', 'tab' => 'style', 'placeholder' => 'e.g. 999px' ],
                             'cashback'      => [ 'type' => 'toggle', 'label' => 'Show What This Order Gives Back', 'tab' => 'content', 'group' => 'Cashback', 'default' => false,
                                     'help' => 'Marketing → Cashback on: "You\'ll get ₪X back as credit", worked out from the products in the cart. Shoppers who aren\'t signed in get a sign-in link. Off = the note from Marketing → Cashback.' ],
                             'cashback_text' => [ 'type' => 'text', 'label' => 'Cashback Text', 'tab' => 'content', 'group' => 'Cashback', 'default' => '', 'show_if' => [ 'cashback' => true ],
@@ -2588,6 +2597,7 @@ abstract class Shop_Builder_Constants {
                             'folded_text'  => [ 'type' => 'text', 'label' => 'Text to open it', 'tab' => 'content', 'default' => '', 'placeholder' => 'Have a coupon?', 'show_if' => [ 'folded' => true ] ],
                             'button_bg'    => [ 'type' => 'color', 'label' => 'Button Color', 'tab' => 'style', 'default' => '' ],
                             'button_text'  => [ 'type' => 'color', 'label' => 'Button Text Color', 'tab' => 'style', 'default' => '' ],
+                            'button_radius' => [ 'type' => 'length', 'label' => 'Button Corner Radius', 'tab' => 'style', 'placeholder' => 'e.g. 999px' ],
                     ],
             ],
             // The customer's note for the order (WooCommerce's order note): the owner sees it on the order.
@@ -2701,6 +2711,8 @@ abstract class Shop_Builder_Constants {
                             'full_width'   => [ 'type' => 'toggle', 'label' => 'Full-width button', 'tab' => 'style', 'default' => false ],
                             'button_bg'    => [ 'type' => 'color', 'label' => 'Button Color', 'tab' => 'style', 'default' => '' ],
                             'button_text'  => [ 'type' => 'color', 'label' => 'Button Text Color', 'tab' => 'style', 'default' => '' ],
+                            'button_radius' => [ 'type' => 'length', 'label' => 'Button Corner Radius', 'tab' => 'style', 'placeholder' => 'e.g. 999px' ],
+                            'button_height' => [ 'type' => 'length', 'label' => 'Button Height', 'tab' => 'style', 'placeholder' => 'e.g. 54px' ],
                     ],
             ],
 
@@ -3012,16 +3024,30 @@ abstract class Shop_Builder_Constants {
                                     'help' => 'Shown until the model loads. Empty: the product\'s own still picture.' ],
                             'alt'         => [ 'type' => 'text', 'label' => 'Name For Screen Readers', 'tab' => 'content', 'placeholder' => 'e.g. Green ceramic mug' ],
                             'mode'        => [ 'type' => 'select', 'label' => 'How It Moves', 'tab' => 'content', 'default' => 'turn',
-                                    'options' => [ 'turn' => 'Turn and look', 'story' => 'Scroll story', 'travel' => 'Travels through its section' ],
-                                    'help' => 'Turn and look: shoppers spin and zoom it. Scroll story: the page waits while the model turns to each angle, with a text for each. Travels through its section: the page scrolls as usual, and the model stays on screen and moves from side to side next to your own blocks. Put one inner section for each angle in the same section: angle 1 goes with the first inner section, and so on.' ],
-                            'auto_rotate' => [ 'type' => 'toggle', 'label' => 'Slow turn', 'tab' => 'content', 'show_if' => [ 'mode' => 'turn' ] ],
+                                    'options' => [ 'turn' => 'Turn and look', 'hand' => 'Turned by hand, with labels', 'story' => 'Scroll story', 'travel' => 'Travels through its section' ],
+                                    'help' => 'Turn and look: shoppers spin and zoom it. Turned by hand, with labels: a finger or the mouse turns it, and small texts hold on to its parts (Points On The Model). Scroll story: the page waits while the model turns to each angle, with a text for each. Travels through its section: the page scrolls as usual, and the model stays on screen and moves from side to side next to your own blocks. Put one inner section for each angle in the same section: angle 1 goes with the first inner section, and so on.' ],
+                            'auto_rotate' => [ 'type' => 'toggle', 'label' => 'Slow turn', 'tab' => 'content', 'show_if' => [ 'mode' => [ 'turn', 'hand' ] ] ],
+                            // "Turned by hand, with labels" (aura Model3dStage.vue, 2026-12-30).
+                            'start_view'  => [ 'type' => 'model_view', 'label' => 'Its First Angle', 'tab' => 'content', 'show_if' => [ 'mode' => 'hand' ] ],
+                            'opens'       => [ 'type' => 'toggle', 'label' => 'Plays Its Movement When It Arrives', 'tab' => 'content', 'default' => false, 'show_if' => [ 'mode' => 'hand' ],
+                                    'help' => 'For a model that comes apart or opens: it opens when it comes into view, and a tap closes and opens it.' ],
+                            'open_share'  => [ 'type' => 'number', 'label' => 'How Much Of The Movement (%)', 'tab' => 'content', 'min' => 1, 'max' => 100, 'default' => 100, 'show_if' => [ 'mode' => 'hand', 'opens' => true ],
+                                    'help' => 'Less than 100 for a model whose movement also closes again.' ],
+                            'label_look'  => [ 'type' => 'select', 'label' => 'Labels Look', 'tab' => 'content', 'default' => 'lines', 'show_if' => [ 'mode' => 'hand' ],
+                                    'options' => [ 'lines' => 'Thin lines to the parts', 'signs' => 'Small signs that move with it' ] ],
+                            'turn_hint'   => [ 'type' => 'text', 'label' => 'Hint', 'tab' => 'content', 'placeholder' => 'e.g. Drag to turn', 'show_if' => [ 'mode' => 'hand' ] ],
+                            'ring'        => [ 'type' => 'select', 'label' => 'Rings', 'tab' => 'style', 'group' => 'Look', 'default' => '', 'show_if' => [ 'mode' => 'hand' ],
+                                    'options' => [ '' => 'None', 'floor' => 'On the floor under it', 'around' => 'Around it' ] ],
+                            'size_phone'  => [ 'type' => 'number', 'label' => 'Size On Phones (%)', 'tab' => 'style', 'group' => 'Size', 'min' => 50, 'max' => 200, 'default' => 100, 'show_if' => [ 'mode' => 'hand' ] ],
                             'ar'          => [ 'type' => 'toggle', 'label' => 'See it in your room (AR) on phones', 'tab' => 'content', 'default' => false,
                                     'help' => 'A button that places the model in the shopper\'s room through the phone\'s camera.' ],
-                            'points'      => [ 'type' => 'repeater', 'label' => 'Points On The Model', 'tab' => 'content', 'max_items' => 8, 'show_if' => [ 'mode' => 'turn' ],
+                            'points'      => [ 'type' => 'repeater', 'label' => 'Points On The Model', 'tab' => 'content', 'max_items' => 8, 'show_if' => [ 'mode' => [ 'turn', 'hand' ] ],
                                     'require' => 'title', 'title_field' => 'title', 'item_label' => 'Point', 'add_label' => '+ Add Point',
                                     'help' => 'A dot on a part of the model. Tapping it turns the model to it and shows its text.',
                                     'fields' => [
                                             'spot'  => [ 'type' => 'model_spot', 'label' => 'Place On The Model' ],
+                                            'part'  => [ 'type' => 'text', 'label' => 'Or The Name Of A Part (with labels)', 'help' => 'The part\'s name in the 3D file: the label moves with it. Most models need only the place.' ],
+                                            'kicker' => [ 'type' => 'text', 'label' => 'Small Line Above (with labels)' ],
                                             'title' => [ 'type' => 'text', 'label' => 'Title', 'placeholder' => 'e.g. A handle that stays cool' ],
                                             'body'  => [ 'type' => 'textarea', 'label' => 'Text' ],
                                             'view'  => [ 'type' => 'model_view', 'label' => 'Close-Up (optional)',
@@ -3065,7 +3091,7 @@ abstract class Shop_Builder_Constants {
                                     'help' => 'On phones the text shows under the model.' ],
 
                             'height'      => [ 'type' => 'length', 'label' => 'Height', 'tab' => 'style', 'group' => 'Size', 'responsive' => true, 'default' => '560px',
-                                    'placeholder' => '560px', 'show_if' => [ 'mode' => 'turn' ],
+                                    'placeholder' => '560px', 'show_if' => [ 'mode' => [ 'turn', 'hand' ] ],
                                     'help' => 'A scroll story always fills the screen.' ],
                             'max_width'   => [ 'type' => 'length', 'label' => 'Max Width', 'tab' => 'style', 'group' => 'Size', 'responsive' => true, 'placeholder' => 'e.g. 960px' ],
                             'bg'          => [ 'type' => 'color', 'label' => 'Background', 'tab' => 'style', 'group' => 'Look' ],
@@ -3135,7 +3161,7 @@ abstract class Shop_Builder_Constants {
                                     'help' => 'The line fills as the visitor scrolls through the video. It stays in one place, under the text.' ],
 
                             'aspect_ratio' => [ 'type' => 'select', 'label' => 'Aspect Ratio', 'tab' => 'style', 'group' => 'Size', 'responsive' => true, 'default' => '16/9',
-                                    'options' => [ '16/9' => '16:9 (widescreen)', '4/3' => '4:3', '1/1' => 'Square', '9/16' => '9:16 (vertical / reels)', '21/9' => '21:9 (cinema)' ] ],
+                                    'options' => [ '16/9' => '16:9 (widescreen)', '4/3' => '4:3', '1/1' => 'Square', '3/4' => '3:4 (upright)', '9/16' => '9:16 (vertical / reels)', '21/9' => '21:9 (cinema)' ] ],
                             'max_width'    => [ 'type' => 'length', 'label' => 'Max Width', 'tab' => 'style', 'group' => 'Size', 'responsive' => true, 'placeholder' => 'e.g. 960px' ],
                             'alignment'    => [ 'type' => 'select', 'label' => 'Alignment', 'tab' => 'style', 'group' => 'Size', 'responsive' => true,
                                     'options' => self::ALIGN_OPTIONS, 'default' => 'center' ],
@@ -3408,6 +3434,10 @@ abstract class Shop_Builder_Constants {
                             'all_label' => [ 'type' => 'text', 'label' => 'Name Of The "All" Group', 'tab' => 'content' ],
                             'mobile_display' => [ 'type' => 'select', 'label' => 'On Mobile', 'tab' => 'content', 'default' => 'accordion',
                                     'options' => [ 'accordion' => 'Show as an accordion', 'tabs' => 'Keep tabs (scrollable)' ] ],
+                            'phone_first'    => [ 'type' => 'number', 'label' => 'Shown At First On Mobile (0 = all)', 'tab' => 'content', 'min' => 0, 'max' => 9, 'default' => 0, 'show_if' => [ 'mobile_display' => 'accordion' ], 'hide_if' => [ 'style' => 'strips' ],
+                                    'help' => 'A button under them shows the rest.' ],
+                            'phone_more'     => [ 'type' => 'text', 'label' => 'Button Text', 'tab' => 'content', 'placeholder' => 'e.g. 4 more questions', 'show_if' => [ 'mobile_display' => 'accordion' ], 'hide_if' => [ 'style' => 'strips' ] ],
+                            'phone_closed'   => [ 'type' => 'toggle', 'label' => 'All Closed At First', 'tab' => 'content', 'default' => false, 'show_if' => [ 'mobile_display' => 'accordion' ], 'hide_if' => [ 'style' => 'strips' ] ],
 
                             'style'        => [ 'type' => 'select', 'label' => 'Tab Style', 'tab' => 'style', 'group' => 'Tabs', 'default' => 'underline',
                                     'options' => [ 'underline' => 'Underline', 'pills' => 'Pills', 'boxed' => 'Boxed', 'pictures' => 'Small pictures', 'strips' => 'Pictures that open' ],
@@ -3419,6 +3449,8 @@ abstract class Shop_Builder_Constants {
                                     'options' => [ 'none' => 'At once', 'fade' => 'Fade, texts rise in', 'slide' => 'Pictures ride in from the side' ],
                                     'help' => 'With an effect all tabs keep one height, so the page never jumps.' ],
                             'numbers'      => [ 'type' => 'toggle', 'label' => 'Numbers (01, 02…)', 'tab' => 'style', 'group' => 'Tabs' ],
+                            'phone_mark'   => [ 'type' => 'select', 'label' => 'Accordion Mark', 'tab' => 'style', 'group' => 'Tabs', 'default' => 'arrow', 'show_if' => [ 'mobile_display' => 'accordion' ], 'hide_if' => [ 'style' => 'strips' ],
+                                    'options' => [ 'arrow' => 'Small arrow', 'plus' => 'Round button with +' ] ],
                             'arrows'       => [ 'type' => 'toggle', 'label' => 'Arrows, and a swipe on phones', 'tab' => 'style', 'group' => 'Tabs', 'hide_if' => [ 'style' => 'strips' ] ],
                             'strip_height' => [ 'type' => 'length', 'label' => 'Pictures Height', 'tab' => 'style', 'group' => 'Tabs', 'responsive' => true, 'default' => '600px', 'show_if' => [ 'style' => 'strips' ] ],
                             'seconds'      => [ 'type' => 'number', 'label' => 'Next By Itself After (Seconds, 0 = Never)', 'tab' => 'style', 'group' => 'Tabs', 'min' => 0, 'max' => 30, 'default' => 0, 'show_if' => [ 'style' => 'strips' ],
