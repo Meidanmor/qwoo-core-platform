@@ -264,16 +264,22 @@ class Qwoo_Webp {
         return substr( $base, 0, strlen( $base ) - strlen( basename( $path ) ) ) . rawurlencode( $copies[ $name ] );
     }
 
-    /** A srcset string with every entry that has a copy ("a.png.webp 300w, …"); '' when none. */
+    /**
+     * A srcset string with the WebP copies ("a.png.webp 300w, …"); '' when there are none. A size without
+     * a copy (it wasn't smaller) keeps its original file: left out, the browser had only the small
+     * sizes to pick from and stretched them (2026-12-30).
+     */
     public static function srcset_for( int $id, string $srcset ): string {
         $out = [];
+        $any = false;
         foreach ( explode( ',', $srcset ) as $part ) {
             $bits = preg_split( '/\s+/', trim( $part ) );
             if ( count( $bits ) < 2 ) continue;
             $webp = self::url_for( $id, $bits[0] );
-            if ( $webp !== '' ) $out[] = $webp . ' ' . $bits[1];
+            if ( $webp !== '' ) $any = true;
+            $out[] = ( $webp !== '' ? $webp : $bits[0] ) . ' ' . $bits[1];
         }
-        return implode( ', ', $out );
+        return $any ? implode( ', ', $out ) : '';
     }
 
     /** Store API and the store's own answers: webp_src / webp_srcset on every product picture. */
