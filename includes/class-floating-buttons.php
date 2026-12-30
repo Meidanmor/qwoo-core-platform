@@ -7,7 +7,9 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  * and sent to the storefront through the live pointer (no publish). The storefront stacks the buttons per
  * bottom corner in this order, all the same size (aura src/utils/floating-dock.js).
  *
- * { size: 44|52|60, edge: 8–40, gap: 6–24, reset: time (shoppers' own places are forgotten when it changes),
+ * { size: 44|52|60, edge: 8–40, gap: 6–24,
+ *   align: top|center|bottom (the line a smaller button shares with the others: Accessibility on phones),
+ *   reset: time (shoppers' own places are forgotten when it changes),
  *   buttons: { contact|cookie|a11y|help: { place: start|end (|own for Help), order: 1–9, move: bool, phone: bool } } }
  */
 class Qwoo_Floating_Buttons {
@@ -21,6 +23,7 @@ class Qwoo_Floating_Buttons {
             'size'    => 52,
             'edge'    => 16,
             'gap'     => 12,
+            'align'   => 'bottom',
             'reset'   => 0,
             'buttons' => [
                 'contact' => [ 'place' => 'start', 'order' => 1, 'move' => false, 'phone' => true ],
@@ -39,6 +42,7 @@ class Qwoo_Floating_Buttons {
             'size'    => in_array( (int) ( $v['size'] ?? 0 ), [ 44, 52, 60 ], true ) ? (int) $v['size'] : $d['size'],
             'edge'    => $num( $v['edge'] ?? null, 8, 40, $d['edge'] ),
             'gap'     => $num( $v['gap'] ?? null, 6, 24, $d['gap'] ),
+            'align'   => in_array( $v['align'] ?? '', [ 'top', 'center', 'bottom' ], true ) ? $v['align'] : $d['align'],
             'reset'   => max( 0, (int) ( $v['reset'] ?? 0 ) ),
             'buttons' => [],
         ];
