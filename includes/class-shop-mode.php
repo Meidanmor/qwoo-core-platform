@@ -7,7 +7,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  *
  * Shop off:
  * - products: "catalog" (pages and lists stay, no price, no Add to cart; an optional text per
- *   language in the price's place) or "hide" (Store API product lists and searches answer only
+ *   language in the price's place; or with their prices: `prices`) or "hide" (Store API product lists and searches answer only
  *   the services shown as products; the storefront sends product pages away);
  * - addresses: where the storefront sends shop pages (cart, checkout, wishlist, and product
  *   pages / lists when hidden): "home", "closed" (the owner's message) or "notfound";
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
  * only, and the storefront's My account page follows the same "addresses" choice. Customers and
  * their orders stay; a booking is managed from the link in its email.
  *
- * Option `qwoo_shop_mode` { sell, products, addr, accounts, texts: { lang: { price, closed } } }.
+ * Option `qwoo_shop_mode` { sell, products, prices, addr, accounts, texts: { lang: { price, closed } } }.
  * The storefront reads it from the live pointer (qwoo/v1/site and current.json: `shop`), so a
  * change shows within seconds, with no publish; per product, catalog mode goes out as
  * `extensions.qwoo.zero_price` { action: hide, catalog: true }.
@@ -61,7 +61,7 @@ class Qwoo_Shop_Mode {
      * A website (no shop part) never sells: no product, cart, checkout or account pages, whatever was saved.
      */
     public static function settings(): array {
-        if ( ! QWOO_HAS_SHOP ) return [ 'sell' => false, 'products' => 'hide', 'addr' => 'notfound', 'accounts' => false, 'texts' => [] ];
+        if ( ! QWOO_HAS_SHOP ) return [ 'sell' => false, 'products' => 'hide', 'prices' => false, 'addr' => 'notfound', 'accounts' => false, 'texts' => [] ];
         $v     = get_option( self::OPTION, [] );
         $v     = is_array( $v ) ? $v : [];
         $texts = [];
@@ -75,6 +75,7 @@ class Qwoo_Shop_Mode {
         return [
             'sell'     => ! array_key_exists( 'sell', $v ) || ! empty( $v['sell'] ),
             'products' => in_array( $v['products'] ?? '', self::PRODUCTS, true ) ? $v['products'] : 'catalog',
+            'prices'   => ! empty( $v['prices'] ), // catalog: the products' own prices stay on show
             'addr'     => in_array( $v['addr'] ?? '', self::ADDRS, true ) ? $v['addr'] : 'home',
             'accounts' => ! array_key_exists( 'accounts', $v ) || ! empty( $v['accounts'] ),
             'texts'    => $texts,
@@ -116,7 +117,7 @@ class Qwoo_Shop_Mode {
                     if ( $text !== '' ) $texts[ $lang ][ $key ] = $text;
                 }
             }
-            $s = [ 'sell' => ! empty( $v['sell'] ), 'products' => $products, 'addr' => $addr, 'accounts' => $s['accounts'], 'texts' => $texts ];
+            $s = [ 'sell' => ! empty( $v['sell'] ), 'products' => $products, 'prices' => array_key_exists( 'prices', $v ) ? ! empty( $v['prices'] ) : $s['prices'], 'addr' => $addr, 'accounts' => $s['accounts'], 'texts' => $texts ];
         }
         update_option( self::OPTION, $s, true );
         return true;
@@ -141,7 +142,7 @@ class Qwoo_Shop_Mode {
     }
 
     public static function price_html( $html, $product ) {
-        if ( self::selling() || ! $product instanceof WC_Product || self::is_service( $product ) ) return $html;
+        if ( self::selling() || ! $product instanceof WC_Product || self::is_service( $product ) || self::settings()['prices'] ) return $html;
         $own = self::text( 'price' );
         return $own !== '' ? '<span class="qwoo-price-text">' . esc_html( $own ) . '</span>' : '';
     }
@@ -149,7 +150,7 @@ class Qwoo_Shop_Mode {
     /** Store API `extensions.qwoo.zero_price` while the shop is off (null: the usual rules). */
     public static function for_storefront( $product ) {
         if ( self::selling() || ! $product instanceof WC_Product || self::is_service( $product ) ) return null;
-        return [ 'action' => 'hide', 'button' => '', 'link' => 'product', 'url' => '', 'catalog' => true, 'price' => self::text( 'price' ) ];
+        return [ 'action' => 'hide', 'button' => '', 'link' => 'product', 'url' => '', 'catalog' => true, 'price' => self::settings()['prices'] ? '' : self::text( 'price' ), 'prices' => self::settings()['prices'] ];
     }
 
     /** For qwoo/v1/site and current.json (public). */
