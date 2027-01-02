@@ -149,6 +149,7 @@ trait SB_Platform {
                     'solid_bg'    => (string) ( $o['header']['settings']['solid_bg'] ?? '' ),
                     'solid_text'  => (string) ( $o['header']['settings']['solid_text'] ?? '' ),
                     'solid_match' => ! empty( $o['header']['settings']['solid_match'] ),
+                    'over_ink'    => in_array( $o['header']['settings']['over_ink'] ?? '', [ 'auto', 'auto_light' ], true ) ? $o['header']['settings']['over_ink'] : '',
                     'sticky_top'  => (string) ( $o['header']['settings']['sticky_top'] ?? '' ),
                     'bg'          => (string) ( $o['header']['settings']['bg'] ?? '' ),
                     'padding'     => self::sanitize_header_padding( $o['header']['settings']['padding'] ?? [] ),

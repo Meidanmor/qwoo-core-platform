@@ -236,6 +236,11 @@ trait SB_Sanitizers {
                 return $n;
 
             case 'length':
+                // Corners may have their own roundness each: up to four lengths, as in CSS (top left, top right, bottom right, bottom left).
+                if ( ! empty( $spec['corners'] ) && is_string( $value ) && preg_match( '/\S\s+\S/', trim( $value ) ) ) {
+                    $four = array_map( static fn( $v ) => self::sanitize_css_length( $v ), array_slice( preg_split( '/\s+/', trim( $value ) ), 0, 4 ) );
+                    return in_array( '', $four, true ) || in_array( 'auto', $four, true ) ? '' : implode( ' ', $four );
+                }
                 return self::sanitize_css_length( $value, ! empty( $spec['allow_negative'] ), ! empty( $spec['unitless'] ) );
 
             case 'color':
@@ -975,6 +980,8 @@ trait SB_Sanitizers {
                 'solid_text'  => self::sanitize_color_value( $in['solid_text'] ?? ( $old['solid_text'] ?? '' ) ),
                 // Once solid: glass in the colour of the section it's over (aura AppHeader readTone), instead of the two colours above.
                 'solid_match' => ! empty( $in['solid_match'] ?? ( $old['solid_match'] ?? false ) ),
+                // While it floats over the first section: words and logo turn dark where the picture or film behind them is light (aura AppHeader readInk). auto_light = the first picture is light.
+                'over_ink'    => in_array( $in['over_ink'] ?? ( $old['over_ink'] ?? '' ), [ 'auto', 'auto_light' ], true ) ? ( $in['over_ink'] ?? $old['over_ink'] ) : '',
                 // The gap above the header while it stays. (`away_rows`, "Sections that scroll away", was removed: the user's call.)
                 'sticky_top'  => self::sanitize_css_length( $in['sticky_top'] ?? ( $old['sticky_top'] ?? '' ) ),
                 // The whole header's background and padding (around its sections); empty = the site's background, no padding.

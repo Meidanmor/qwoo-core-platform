@@ -622,7 +622,7 @@ abstract class Shop_Builder_Constants {
                     'help' => 'The background grows (or shrinks) and back: slowly over about 20 seconds, faster over about 9. Never for visitors who turned animations off.' ],
 
             'text_color' => [ 'type' => 'color', 'label' => 'Default Text Color', 'tab' => 'style', 'group' => 'Colors & Border', 'responsive' => true, 'screens' => true ],
-            'border_radius' => [ 'type' => 'length', 'label' => 'Corner Radius', 'tab' => 'style', 'group' => 'Colors & Border', 'responsive' => true, 'screens' => true, 'placeholder' => 'e.g. 12px' ],
+            'border_radius' => [ 'type' => 'length', 'corners' => true, 'label' => 'Corner Radius', 'tab' => 'style', 'group' => 'Colors & Border', 'responsive' => true, 'screens' => true, 'placeholder' => 'e.g. 12px' ],
 
     ] + self::BORDER_FIELDS + self::SHADOW_FIELDS + [
 
@@ -1266,7 +1266,7 @@ abstract class Shop_Builder_Constants {
                                     'options' => [ 'sm' => 'Small', 'md' => 'Medium', 'lg' => 'Large' ] ],
                             'btn_padding' => [ 'type' => 'sides', 'label' => 'Button Padding', 'tab' => 'style', 'group' => 'Button', 'subgroup' => 'Shape', 'responsive' => true,
                                     'help' => 'Space inside the button around its text. Replaces the size\'s padding where set (0 works too).' ],
-                            'border_radius' => [ 'type' => 'length', 'label' => 'Corner Radius', 'tab' => 'style', 'group' => 'Button', 'subgroup' => 'Shape', 'placeholder' => 'e.g. 999px for a pill' ],
+                            'border_radius' => [ 'type' => 'length', 'corners' => true, 'help' => 'One size, or four for the corners in turn: 24px 4px 24px 4px.', 'label' => 'Corner Radius', 'tab' => 'style', 'group' => 'Button', 'subgroup' => 'Shape', 'placeholder' => 'e.g. 999px for a pill' ],
                             'bg_color'   => [ 'type' => 'color', 'label' => 'Background Color', 'tab' => 'style', 'group' => 'Button', 'subgroup' => 'Colors' ],
                             'bg_color2' => [ 'type' => 'color', 'label' => 'Second Background Color', 'tab' => 'style', 'group' => 'Button', 'subgroup' => 'Colors',
                                     'help' => 'Set it for a gradient from the first colour to this one.' ],
@@ -3536,6 +3536,55 @@ abstract class Shop_Builder_Constants {
             ],
 
             // Several products that go in the cart with one button, their options chosen ahead (2027-01-01, Noir Roast "How do you make your coffee?").
+            // A thing filmed from all sides that the shopper turns by hand, with parts to choose from (2027-01-02, aura TurnPickBlock.vue):
+            // made for choosing an apartment in a building. `outlines` comes with the film: where each part is in every picture.
+            'turn_pick' => [
+                    'label'    => 'Turn And Choose',
+                    'category' => 'interactive',
+                    'icon'     => 'threesixty',
+                    'fields'   => [
+                            'film'        => [ 'type' => 'video', 'label' => 'The Turn (film)', 'tab' => 'content',
+                                    'help' => 'A short film that goes round the thing from one side to the other (MP4, H.264, a key frame every 5 pictures). Shoppers turn it with a finger or the mouse.' ],
+                            'film_phone'  => [ 'type' => 'video', 'label' => 'A Smaller Film For Phones (optional)', 'tab' => 'content', 'help' => 'The same turn in a smaller size: it opens faster on phones.' ],
+                            'poster'      => [ 'type' => 'image', 'label' => 'Still Picture', 'tab' => 'content', 'help' => 'Shown until the film is ready: its picture at the start place.' ],
+                            'start'       => [ 'type' => 'number', 'label' => 'Starts At (% of the turn)', 'tab' => 'content', 'min' => 0, 'max' => 100, 'default' => 0 ],
+                            'hint'        => [ 'type' => 'text', 'label' => 'Hint', 'tab' => 'content', 'placeholder' => 'e.g. Drag to turn, tap to choose' ],
+                            'areas'       => [ 'type' => 'repeater', 'label' => 'Parts To Choose From', 'tab' => 'content', 'max_items' => 30,
+                                    'require' => 'title', 'title_field' => 'title', 'item_label' => 'Part', 'add_label' => '+ Add Part',
+                                    'fields' => [
+                                            'title'       => [ 'type' => 'text', 'label' => 'Name', 'placeholder' => 'e.g. Apartment 7' ],
+                                            'note'        => [ 'type' => 'text', 'label' => 'Small Line', 'placeholder' => 'e.g. Second floor, faces the park' ],
+                                            'group'       => [ 'type' => 'text', 'label' => 'Group (optional)', 'help' => 'Parts with the same group share a filter button above the list, e.g. Penthouses.' ],
+                                            'facts'       => [ 'type' => 'textarea', 'label' => 'Facts', 'placeholder' => "Area: 180 m²\nTerraces: 130 m²", 'help' => 'One in each line, with a colon between the name and the number.' ],
+                                            'body'        => [ 'type' => 'textarea', 'label' => 'Text' ],
+                                            'image'       => [ 'type' => 'image', 'label' => 'Picture (optional)', 'help' => 'E.g. the floor plan.' ],
+                                            'button_text' => [ 'type' => 'text', 'label' => 'Button Text' ],
+                                            'button_url'  => [ 'type' => 'url', 'label' => 'Button Link' ],
+                                            'taken'       => [ 'type' => 'toggle', 'label' => 'Taken', 'default' => false ],
+                                            'key'         => [ 'type' => 'text', 'label' => 'Its Name In The Outlines', 'help' => 'Connects it to its place on the picture.' ],
+                                            'at'          => [ 'type' => 'number', 'label' => 'Shows Best At (% of the turn)', 'min' => 0, 'max' => 100, 'default' => 0 ],
+                                    ] ],
+                            'outlines'    => [ 'type' => 'code', 'label' => 'Outlines', 'tab' => 'content', 'help' => 'Comes with the film: where each part is in every picture. Without it, parts are chosen from the list only.' ],
+                            'all_label'   => [ 'type' => 'text', 'label' => 'Filter Button For Everything', 'tab' => 'content', 'placeholder' => 'All' ],
+                            'panel'       => [ 'type' => 'select', 'label' => 'The List Stands', 'tab' => 'style', 'group' => 'Layout', 'default' => 'side', 'options' => [ 'side' => 'Beside the picture', 'below' => 'Under the picture' ], 'help' => 'Phones and tablets: always under it.' ],
+                            'height'      => [ 'type' => 'length', 'label' => 'Picture Height', 'tab' => 'style', 'group' => 'Layout', 'responsive' => true, 'placeholder' => '720px' ],
+                            'panel_width' => [ 'type' => 'length', 'label' => 'List Width', 'tab' => 'style', 'group' => 'Layout', 'responsive' => true, 'placeholder' => '400px', 'show_if' => [ 'panel' => 'side' ] ],
+                            'panel_padding' => [ 'type' => 'length', 'corners' => true, 'label' => 'Space Around The List', 'tab' => 'style', 'group' => 'Layout', 'responsive' => true, 'placeholder' => '32px' ],
+                            'accent'      => [ 'type' => 'color', 'label' => 'Light Of The Chosen Part', 'tab' => 'style', 'group' => 'Colors' ],
+                            'panel_bg'    => [ 'type' => 'color', 'label' => 'List Background', 'tab' => 'style', 'group' => 'Colors' ],
+                            'stage_bg'    => [ 'type' => 'color', 'label' => 'Background Behind The Picture', 'tab' => 'style', 'group' => 'Colors' ],
+                            'line_color'  => [ 'type' => 'color', 'label' => 'Line Color', 'tab' => 'style', 'group' => 'Colors' ],
+                            'button_bg'   => [ 'type' => 'color', 'label' => 'Button Background', 'tab' => 'style', 'group' => 'Colors' ],
+                            'button_text_color' => [ 'type' => 'color', 'label' => 'Button Text Color', 'tab' => 'style', 'group' => 'Colors' ],
+                            'button_radius' => [ 'type' => 'length', 'corners' => true, 'label' => 'Button Corners', 'tab' => 'style', 'group' => 'Colors', 'placeholder' => '0px' ],
+                            'ts:title'    => [ 'type' => 'text_style', 'label' => 'Names', 'default_font' => 'headings' ],
+                            'ts:note'     => [ 'type' => 'text_style', 'label' => 'Small Lines' ],
+                            'ts:fact'     => [ 'type' => 'text_style', 'label' => 'Numbers', 'default_font' => 'headings' ],
+                            'ts:body'     => [ 'type' => 'text_style', 'label' => 'Text' ],
+                            'ts:button'   => [ 'type' => 'text_style', 'label' => 'Button Text', 'default_font' => 'buttons' ],
+                    ],
+            ],
+
             'product_set' => [
                     'label'    => 'Product Set',
                     'category' => 'shop',
